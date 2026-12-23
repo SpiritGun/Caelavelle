@@ -26,7 +26,7 @@ struct EntranceView: View {
             .accessibilityIdentifier("sleep")
             .accessibilityAction { session.enter() }
             .accessibilityAction(named: "3 AM Rescue") { session.beginRescue() }
-            #if DEBUG
+            #if DEBUG || QA
             .overlay(alignment: .bottom) { GestureReadout(session: session) }
             #endif
             .onChange(of: reduceMotion, initial: true) { _, value in scene.reduceMotion = value }
@@ -36,8 +36,8 @@ struct EntranceView: View {
     }
 }
 
-#if DEBUG
-/// Temporary Phase 1 feedback. Compiled out of release builds.
+#if DEBUG || QA
+/// Temporary Phase 1 feedback. Compiled out of release builds, kept in QA builds.
 private struct GestureReadout: View {
     let session: Session
 

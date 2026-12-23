@@ -80,4 +80,13 @@ jobs:
           find "$APP" -type f
           plutil -p "$APP/Info.plist"
           if strings "$APP/Snoozmos" | grep -E "gesture-readout|would enter"; then exit 1; fi
-          if find "$APP" | grep -E "\.(html|png|wav|mp3|md|txt)$"; then exit 1; fi
+          if find "$APP" | grep -v AppIcon | grep -E "\.(html|png|wav|mp3|md|txt)$"; then exit 1; fi
+      - name: Unsigned QA archive
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Snoozmos.xcodeproj -scheme "Snoozmos QA" \
+            -destination "generic/platform=iOS" -archivePath build/qa CODE_SIGNING_ALLOWED=NO \
+            | grep -E "error:|warning:|ARCHIVE"
+          APP=build/qa.xcarchive/Products/Applications/Snoozmos.app
+          strings "$APP/Snoozmos" | grep "would enter"
+          plutil -p "$APP/Info.plist" | grep -E "CFBundleIconName|ITSApp|CFBundleIdentifier|ShortVersion|CFBundleVersion"
