@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sleep — Falling Stars</title>
+  <style>
+    /* =====================================================================
+       COLOR PALETTE & DESIGN TOKENS (Melatonin-friendly, zero blue/white)
+       ===================================================================== */
+    :root {
+      --bg-void: #050507;
+      --amber: #f5a623;
+      --amber-dim: rgba(245, 166, 35, 0.22);
+      --terracotta: #e07a5f;
+      --terracotta-dim: rgba(224, 122, 95, 0.18);
+      --cream: #e8d5c4;
+      --cream-soft: rgba(232, 213, 196, 0.65);
+      --cream-muted: rgba(232, 213, 196, 0.38);
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-serif: 'Cormorant Garamond', Georgia, serif;
+      --session-dim: 1; /* Dynamically reduced over 5 minutes */
+    }
+
+    /* Reset & Fullscreen Pitch-Black Canvas */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-void);
+      color: var(--cream);
+      font-family: var(--font-mono);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Subtle CRT Analog Scanlines Overlay */
+    .crt-scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 40;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(5, 5, 7, 0) 0px,
+        rgba(5, 5, 7, 0) 2px,
+        rgba(0, 0, 0, 0.22) 3px,
+        rgba(0, 0, 0, 0.22) 4px
+      );
+      opacity: 0.45;
+    }
+
+    /* Soft Vignette & Ultra-Subtle Warm Film Grain */
+    .crt-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 41;
+      background: radial-gradient(
+        ellipse at center,
+        transparent 45%,
+        rgba(5, 5, 7, 0.72) 85%,
+        rgba(5, 5, 7, 0.96) 100%
+      );
+    }
+
+    /* Dimming Wrapper driven by the 5-minute sleep timer */
+    #app-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(18px, 4vh, 36px) clamp(16px, 5vw, 48px);
+      opacity: var(--session-dim);
+      transition: opacity 2.5s linear;
+      z-index: 10;
+    }
+
+    /* Fullscreen Background Canvas (Retro Horizon, Rings, Dust & Embers) */
+    #sleep-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      display: block;
+    }
+
+    /* =====================================================================
+       HEADER: Brand Mark, Mode Toggle Pill & 5-Min Timer
+       ===================================================================== */
+    .top-bar {
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      z-index: 20;
+    }
+
+    .brand {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--cream-soft);
+      text-shadow: 0 0 12px rgba(245, 166, 35, 0.28);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--amber);
+      box-shadow: 0 0 8px var(--amber), 0 0 16px var(--terracotta);
+      animation: soft-blink 5s ease-in-out infinite;
+    }
+
+    @keyframes soft-blink {
+      0%, 100% { opacity: 0.45; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    /* Retro Pill Mode Switcher */
+    .mode-pill {
+      display: inline-flex;
+      background: rgba(245, 166, 35, 0.05);
+      border: 1px solid rgba(232, 213, 196, 0.16);
+      border-radius: 999px;
+      padding: 3px;
+      backdrop-filter: blur(4px);
+    }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: var(--cream-muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.45s ease;
+    }
+
+    .mode-btn:hover {
+      color: var(--cream);
+    }
+
+    .mode-btn.active {
+      background: rgba(245, 166, 35, 0.16);
+      color: var(--amber);
+      text-shadow: 0 0 10px rgba(245, 166, 35, 0.45);
+      box-shadow: inset 0 0 0 1px rgba(245, 166, 35, 0.35);
+    }
+
+    /* Timer & Sound/Reset Controls */
+    .timer-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.8rem;
+      letter-spacing: 0.18em;
+      color: var(--cream-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: 1px solid rgba(232, 213, 196, 0.16);
+      color: var(--cream-muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.35s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--cream);
+      border-color: rgba(245, 166, 35, 0.4);
+    }
+
+    /* =====================================================================
+       CENTER STAGE: Hypnotic Word / Reverse Count Display
+       ===================================================================== */
+    .center-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 100%;
+      max-width: 680px;
+      position: relative;
+      z-index: 15;
+      pointer-events: none;
+      padding-bottom: 4vh;
+    }
+
+    .breath-label {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      color: var(--terracotta);
+      opacity: 0.78;
+      margin-bottom: 22px;
+      text-shadow: 0 0 12px rgba(224, 122, 95, 0.35);
+      transition: opacity 1s ease;
+    }
+
+    #focal-word {
+      font-family: var(--font-serif);
+      font-size: clamp(2.6rem, 7vw, 4.8rem);
+      font-weight: 400;
+      font-style: italic;
+      letter-spacing: 0.06em;
+      color: var(--cream);
+      text-shadow:
+        0 0 22px rgba(245, 166, 35, 0.32),
+        0 0 48px rgba(224, 122, 95, 0.16);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 2.2s ease-in-out, transform 2.6s ease-out;
+      min-height: 1.2em;
+    }
+
+    #focal-word.visible {
+      opacity: 0.94;
+      transform: translateY(0);
+    }
+
+    #focal-word.is-number {
+      font-family: var(--font-mono);
+      font-style: normal;
+      font-weight: 300;
+      font-size: clamp(3rem, 8.5vw, 5.4rem);
+      letter-spacing: 0.18em;
+      color: var(--amber);
+    }
+
+    .subtle-cue {
+      margin-top: 18px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--cream-muted);
+      opacity: 0.7;
+    }
+
+    /* =====================================================================
+       BOTTOM: Write & Dissolve Thought-Emptying Bar
+       ===================================================================== */
+    .dissolve-container {
+      width: 100%;
+      max-width: 540px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dissolve-form {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid rgba(232, 213, 196, 0.22);
+      transition: border-color 0.4s ease;
+    }
+
+    .dissolve-form:focus-within {
+      border-bottom-color: rgba(245, 166, 35, 0.65);
+    }
+
+    #thought-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--cream);
+      font-family: var(--font-serif);
+      font-size: 1.2rem;
+      font-style: italic;
+      letter-spacing: 0.03em;
+      padding: 12px 44px 12px 4px;
+      caret-color: var(--amber);
+    }
+
+    #thought-input::placeholder {
+      color: rgba(232, 213, 196, 0.34);
+      font-style: italic;
+    }
+
+    .dissolve-btn {
+      position: absolute;
+      right: 2px;
+      background: transparent;
+      border: none;
+      color: var(--amber);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      padding: 8px 6px;
+      cursor: pointer;
+      opacity: 0.6;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .dissolve-btn:hover {
+      opacity: 1;
+      transform: translateY(-1px);
+    }
+
+    .dissolve-hint {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(232, 213, 196, 0.28);
+      text-align: center;
+    }
+
+    /* Sleep Complete Overlay Message */
+    #sleep-complete {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background: rgba(5, 5, 7, 0.85);
+      z-index: 35;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 2.5s ease;
+    }
+
+    #sleep-complete.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #sleep-complete p {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      color: var(--cream-soft);
+      letter-spacing: 0.08em;
+      text-shadow: 0 0 20px rgba(245, 166, 35, 0.25);
+    }
+
+    /* Mobile Adjustments */
+    @media (max-width: 600px) {
+      .top-bar {
+        justify-content: center;
+      }
+      .brand {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+
+    /* =====================================================================
+       VOLUMETRIC INTRO GATE ("SLEEP" Light-Beam Landing Screen)
+       ===================================================================== */
+    #intro-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: clamp(54px, 12vh, 110px);
+      transition: opacity 1.6s ease, visibility 1.6s ease;
+    }
+
+    #intro-gate.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .intro-cta-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      z-index: 32;
+    }
+
+    /* Chamfered retro sci-fi button matching the reference */
+    .chamfer-btn {
+      position: relative;
+      background: rgba(245, 166, 35, 0.08);
+      color: var(--cream);
+      border: 1px solid rgba(245, 166, 35, 0.38);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      padding: 13px 32px;
+      cursor: pointer;
+      clip-path: polygon(
+        10px 0%,
+        calc(100% - 10px) 0%,
+        100% 10px,
+        100% calc(100% - 10px),
+        calc(100% - 10px) 100%,
+        10px 100%,
+        0% calc(100% - 10px),
+        0% 10px
+      );
+      box-shadow: inset 0 0 18px rgba(245, 166, 35, 0.14);
+      transition: all 0.45s ease;
+    }
+
+    .chamfer-btn:hover {
+      background: rgba(245, 166, 35, 0.18);
+      color: var(--amber);
+      border-color: rgba(245, 166, 35, 0.75);
+      text-shadow: 0 0 12px rgba(245, 166, 35, 0.6);
+      transform: translateY(-2px);
+    }
+
+    .intro-sub {
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      letter-spacing: 0.26em;
+      text-transform: uppercase;
+      color: rgba(232, 213, 196, 0.32);
+    }
+
+    /* Hide main app UI until user enters from the SLEEP intro gate */
+    #app-shell.gated {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+
+    /* Fullscreen WebGL Volumetric God-Ray Layer for the Intro Gate */
+    #godray-canvas {filter:brightness(1.85);
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 25;
+      pointer-events: none;
+      transition: opacity 1.8s ease;
+    }
+
+    #godray-canvas.hidden {
+      opacity: 0;
+    }
+  #meteors,#sky{position:fixed;inset:0;width:100%;height:100%;z-index:28;pointer-events:none}
+#meteors{z-index:29}
+#sky button{position:absolute;transform:translate(-50%,-50%);width:min(39vw,330px);min-height:48px;pointer-events:auto;cursor:pointer;border:0;background:none;color:#ffedd6;font:italic clamp(17px,2vw,23px) var(--font-serif);text-shadow:0 0 8px #000;animation:float 15s ease-in-out infinite}
+#sky span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sky b{display:block;color:#ffe4a5;font:20px/1 Georgia;text-shadow:0 0 6px #ffcd75,0 0 17px #ff9715}
+#sky button:hover b{color:white;text-shadow:0 0 15px gold}
+@keyframes float{0%,100%{translate:0 0}25%{translate:1vw -2.6vh}50%{translate:2.8vw .3vh}75%{translate:-2vw 2.2vh}}
+footer{position:fixed;bottom:max(5vh,env(safe-area-inset-bottom));width:100%;z-index:31;text-align:center}
+form{margin:auto;width:min(92%,475px);display:flex;border-bottom:1px solid #ebae5966;padding:5px;align-items:center;background:#05050799}
+form:focus-within{border-color:#ffbf74}
+input{flex:1;min-width:0;color:var(--cream);-webkit-user-select:text;user-select:text;background:none;outline:none;border:0;font:italic 20px var(--font-serif);padding:8px}
+input::placeholder{color:#e8d5c49e}
+.chamfer-btn{padding:12px 15px;font-size:11px}
+footer p{font:10px/1.6 var(--font-mono);letter-spacing:.09em;color:#cbb29b;margin-top:13px}
+@media(max-height:520px){footer{bottom:5px}footer p{margin-top:3px}#sky button{font-size:15px}#sky b{font-size:14px}}
+@media(prefers-reduced-motion:reduce){#sky button{animation:none}}
+#enter{position:fixed;z-index:32;top:50%;left:50%;transform:translate(-50%,-50%);width:min(96vw,880px);height:min(58vmin,420px);border:none;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#enter:focus-visible{outline:1px solid #ffdeaf66;border-radius:50%}
+[hidden]{display:none!important}
+footer{animation:appear 1.4s ease both}
+@keyframes appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+#sky b{font-size:26px;animation:pulse 3s ease-in-out infinite alternate}
+#sky button:nth-child(2n) b{animation-delay:-2.4s}
+#sky button:disabled{pointer-events:none}
+@keyframes pulse{from{opacity:.72;transform:scale(.87)}to{opacity:1;transform:scale(1.1);text-shadow:0 0 8px gold,0 0 24px #ff9922}}
+@media(prefers-reduced-motion:reduce){#sky b{animation:none}}
+#dark{position:fixed;inset:0;width:100%;height:100%;z-index:90;border:none;background:black;opacity:1;border-radius:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#sound{color:#d0b79a;background:#090807;border:1px solid #e5ae6133;border-radius:24px;padding:7px 12px;margin-top:9px;font:11px var(--font-mono)}
+@media(max-height:520px){footer p{display:none}}
+#tryMusic,#compare{position:fixed;bottom:max(6vh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:42;white-space:nowrap}
+#tryMusic,#compare button{background:#100e0bde;color:#ffdaa3;border:1px solid #ffca7455;border-radius:28px;font:14px Georgia;padding:14px 21px;cursor:pointer}
+#compare button+button{margin-left:10px;color:#cfbba5}
+#sky button{touch-action:none;-webkit-touch-callout:none;user-select:none}
+#sky button.holding{animation-play-state:paused}
+#sky button.holding b{animation:none;transition:.65s;transform:scale(1.9);text-shadow:0 0 14px gold,0 0 35px orange}
+#dawnLink,#homeDawn,#backNight,#dawnList button{background:transparent;border:0;color:#faddaa;font:15px Georgia;padding:12px;cursor:pointer}
+#homeDawn{position:fixed;top:5vh;right:4vw;z-index:45}
+#dawn{position:fixed;inset:0;margin:auto;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;background:radial-gradient(ellipse 80% 40% at 50% 105%,#ffdc9a,#a85642aa 36%,transparent 92%),linear-gradient(#090b1a,#272035 68%,#724341);color:#ffebce;text-align:center;padding:10vh 6vw;overflow:auto;animation:appear .8s both;font:17px Georgia}
+#dawn::backdrop{background:#080810}
+#dawn h2{font:italic clamp(36px,7vw,64px) Georgia;margin:20px 0}
+#dawn small{font:11px monospace;letter-spacing:.22em;color:#f5cb90}
+#dawnList{margin:5vh auto;width:min(100%,460px)}
+#dawnList div{display:flex;align-items:center;border-bottom:1px solid #ffd09238;text-align:left;padding:10px 0}
+#dawnList span{flex:1;overflow-wrap:anywhere;line-height:1.5;user-select:text}
+#dawnList button{font-size:13px}
+#backNight{border:1px solid #ffdaaa66;border-radius:30px;padding:13px 25px}
+#promise{position:fixed;top:49%;left:0;width:100%;pointer-events:none;text-align:center;color:#ffe5af;font:italic 21px Georgia;z-index:49;text-shadow:0 1px 9px black;opacity:0}
+.emberStar{position:fixed;z-index:30;pointer-events:none;color:#fff0bb;font:24px Georgia;text-shadow:0 0 8px gold,0 0 18px orange}
+#tryMusic{pointer-events:auto;cursor:pointer;border:0;background:none;color:#c0a17b;font:italic 16px Georgia}#enter{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none}</style></head><body><button id="homeDawn" hidden>✦ Morning</button><div id="promise" role="status"></div>
+<dialog id="dawn"><small>✦　 TOMORROW STARS　 ✦</small><h2>Good morning</h2><p id="where"></p><div id="dawnList"></div><button id="backNight">Return to night</button></dialog><button id="tryMusic" >✦　Preview the star bed</button><div id="compare" hidden><button id="mode">Breathing</button><button id="exitTest">Exit preview</button></div>
+<canvas id="sleep-canvas"></canvas><canvas id="godray-canvas"></canvas>
+<div class="crt-scanlines"></div><div class="crt-vignette"></div>
+<div id="sky"></div><canvas id="meteors" aria-hidden="true"></canvas>
+<button id="listen" aria-label="Toggle entrance music" style="position:fixed;inset:0;width:100%;height:100%;z-index:31;opacity:0;touch-action:manipulation"></button><button id="enter" type="button" aria-label="Enter Sleep"></button><footer hidden><form novalidate><input aria-label="Thought" maxlength="48" placeholder="What’s on your mind?" autocomplete="off" enterkeyhint="done"><button type="button" id="add-star" class="chamfer-btn">Let it float</button></form>
+<p aria-live="polite">Tap to release · Hold to save for tomorrow</p><select id="sound" aria-label="Music timer"><option value="0">Sound off</option><option value="10">Low Tide Satellites · 10 min</option><option value="30">Low Tide Satellites · 30 min</option><option value="60">Low Tide Satellites · 1 hour</option></select><button id="dawnLink">✦ Morning view</button></footer><button hidden id="dark" aria-label="Tap to return to Sleep"></button>
+<script>
+(()=>{
+      const canvas = document.getElementById('sleep-canvas');
+      const ctx = canvas.getContext('2d');
+      const godrayCanvas = document.getElementById('godray-canvas');
+
+      // Core canvas & session state variables
+      const TOTAL_DURATION_SEC = 5 * 60;
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let remainingSec = TOTAL_DURATION_SEC;
+      let sessionRunning = false;
+      let hasEnteredApp = false;
+      let introFade = 1.0;
+      let currentMode = 'shuffle';
+      let modeTimeoutId = null;
+      let countdownValue = 100;
+      let lastWordIndex = -1;
+
+      let camX = 0;
+      let camY = 0;
+      let targetCamX = 0;
+      let targetCamY = 0;
+
+      const stars = [];
+      const embers = [];
+      const wordMaskCanvas = document.createElement('canvas');
+      const wordMaskCtx = wordMaskCanvas.getContext('2d');
+
+      const lightStrands = [
+        { yOffset: -0.06, freq: 0.0038, amp: 28, speed: 0.00055, phase: 0.0, width: 1.4, color: '245, 166, 35', alpha: 0.14 },
+        { yOffset: 0.02, freq: 0.0029, amp: 36, speed: 0.00042, phase: 2.1, width: 1.8, color: '224, 122, 95', alpha: 0.11 },
+        { yOffset: 0.09, freq: 0.0044, amp: 22, speed: 0.00068, phase: 4.2, width: 1.1, color: '232, 213, 196', alpha: 0.09 }
+      ];
+
+      function resizeCanvas() {
+
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        wordMaskCanvas.width = width;
+        wordMaskCanvas.height = height;
+        renderSleepMask();
+      }
+
+      /* ===================================================================
+         2B. TRUE WEBGL VOLUMETRIC GOD-RAY SHADER (64-sample radial scattering)
+         =================================================================== */
+      const gl = godrayCanvas.getContext('webgl', { alpha: true, antialias: true });
+      let glProgram = null;
+      let glMaskTex = null;
+      let glUniforms = {};
+      let glRafId = null;
+      const mask2d = document.createElement('canvas');
+      const mask2dCtx = mask2d.getContext('2d');
+
+      function initGodRayShader() {
+        if (!gl) return;
+
+        const vsSource = `
+          attribute vec2 a_pos;
+          varying vec2 v_uv;
+          void main() {
+            v_uv = a_pos * 0.5 + 0.5;
+            gl_Position = vec4(a_pos, 0.0, 1.0);
+          }
+        `;
+
+        const fsSource = `
+          precision highp float;
+          varying vec2 v_uv;
+          uniform sampler2D u_mask;
+          uniform vec2 u_light;
+          uniform vec2 u_res;
+          uniform float u_time;
+          uniform float u_fade;
+
+          // Subtle analog film grain to eliminate dark gradient banding
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+
+          void main() {
+            vec2 uv = v_uv;
+            vec2 delta = (uv - u_light) * (0.94 / 64.0);
+            vec2 sampleUv = uv;
+
+            float illumination = 1.0;
+            float rays = 0.0;
+
+            // 64-sample radial volumetric scattering
+            for (int i = 0; i < 64; i++) {
+              sampleUv -= delta;
+              vec2 clamped = clamp(sampleUv, 0.0, 1.0);
+              float occluder = texture2D(u_mask, clamped).a;
+              float distToLight = length((clamped - u_light) * vec2(u_res.x / u_res.y, 1.0));
+              float sourceGlow = exp(-distToLight * 2.9);
+              float transmitted = (1.0 - occluder * 0.92) * sourceGlow;
+              rays += transmitted * illumination * 0.029;
+              illumination *= 0.972;
+            }
+
+            // Soft backlit haze color (warm midnight amber -> deep dusk indigo-black)
+            float centerDist = length((uv - vec2(0.5, 0.52)) * vec2(u_res.x / u_res.y, 1.0));
+            float ambientFog = exp(-centerDist * 1.95) * 0.28;
+
+            vec3 bgColor = vec3(0.02, 0.02, 0.032);
+            vec3 rayColor = mix(vec3(0.14, 0.22, 0.44), vec3(0.82, 0.58, 0.30), 0.38);
+            vec3 col = bgColor + rayColor * (rays * 1.45 + ambientFog);
+
+            // Crisp dark silhouette of the word SLEEP blocking the light
+            float letterMask = texture2D(u_mask, uv).a;
+            col = mix(col, bgColor * 0.45, letterMask * 0.78);
+
+            // Fine analog film grain
+            float grain = (hash(uv * u_res + fract(u_time)) - 0.5) * 0.045;
+            col += grain;
+
+            // Edge vignette so the shader melts seamlessly into the void
+            float vig = 1.0 - smoothstep(0.25, 1.25, centerDist);
+            col *= (0.45 + 0.55 * vig);
+
+            gl_FragColor = vec4(col * u_fade, u_fade);
+          }
+        `;
+
+        function compile(type, src) {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          return s;
+        }
+
+        const vs = compile(gl.VERTEX_SHADER, vsSource);
+        const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+        glProgram = gl.createProgram();
+        gl.attachShader(glProgram, vs);
+        gl.attachShader(glProgram, fs);
+        gl.linkProgram(glProgram);
+        gl.useProgram(glProgram);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+        const posLoc = gl.getAttribLocation(glProgram, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        glMaskTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, glMaskTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        glUniforms = {
+          mask: gl.getUniformLocation(glProgram, 'u_mask'),
+          light: gl.getUniformLocation(glProgram, 'u_light'),
+          res: gl.getUniformLocation(glProgram, 'u_res'),
+          time: gl.getUniformLocation(glProgram, 'u_time'),
+          fade: gl.getUniformLocation(glProgram, 'u_fade')
+        };
+
+        resizeGodRayCanvas();
+      }
+
+      function resizeGodRayCanvas() {
+        if (!gl || !glProgram) return;
+        const w = Math.max(1, Math.floor(window.innerWidth));
+        const h = Math.max(1, Math.floor(window.innerHeight));
+        const gdpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        godrayCanvas.width = Math.floor(w * gdpr);
+        godrayCanvas.height = Math.floor(h * gdpr);
+        gl.viewport(0, 0, godrayCanvas.width, godrayCanvas.height);
+
+        // Render thick, bold "SLEEP" silhouette mask for dramatic backlighting
+        mask2d.width = Math.max(1, Math.floor(w * 0.75));
+        mask2d.height = Math.max(256, Math.floor(h * 0.75));
+        mask2dCtx.clearRect(0, 0, mask2d.width, mask2d.height);
+
+        const fontSize = Math.min(mask2d.width * 0.216, mask2d.height * 0.38, 220);
+        mask2dCtx.save();
+        mask2dCtx.font = `700 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+        mask2dCtx.textAlign = 'center';
+        mask2dCtx.textBaseline = 'middle';
+        mask2dCtx.fillStyle = '#ffffff';
+
+        const word = 'SLEEP';
+        const tracking = fontSize * 0.09;
+        const totalW = mask2dCtx.measureText(word).width + tracking * (word.length - 1);
+        let cx = mask2d.width * 0.5 - totalW * 0.5;
+        for (let i = 0; i < word.length; i++) {
+          const ch = word[i];
+          const cw = mask2dCtx.measureText(ch).width;
+          mask2dCtx.fillText(ch, cx + cw * 0.5, mask2d.height * 0.52);
+          cx += cw + tracking;
+        }
+        mask2dCtx.restore();
+
+        gl.bindTexture(gl.TEXTURE_2D, glMaskTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask2d);
+      }
+
+      function renderGodRays(now) {
+        if (!gl || !glProgram || introFade <= 0.005) return;
+
+        gl.useProgram(glProgram);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        // Orbit light slowly behind "SLEEP" + react smoothly to cursor
+        const lx = 0.5 + Math.sin(now * 0.00038) * 0.14 - (camX / Math.max(1, width)) * 0.85;
+        const ly = 0.52 + Math.cos(now * 0.00028) * 0.07 + (camY / Math.max(1, height)) * 0.65;
+
+        gl.uniform1i(glUniforms.mask, 0);
+        gl.uniform2f(glUniforms.light, lx, ly);
+        gl.uniform2f(glUniforms.res, godrayCanvas.width, godrayCanvas.height);
+        gl.uniform1f(glUniforms.time, now * 0.001);
+        gl.uniform1f(glUniforms.fade, introFade);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      function renderSleepMask() {
+        const mw = wordMaskCanvas.width;
+        const mh = wordMaskCanvas.height;
+        wordMaskCtx.clearRect(0, 0, mw, mh);
+
+        const fontSize = Math.min(mw * 0.178, mh * 0.34, 150);
+        wordMaskCtx.save();
+        wordMaskCtx.font = `400 ${fontSize}px "IBM Plex Mono", monospace`;
+        wordMaskCtx.textAlign = 'center';
+        wordMaskCtx.textBaseline = 'middle';
+        wordMaskCtx.fillStyle = 'rgba(232, 213, 196, 1)';
+
+        // Draw widely tracked "S L E E P" letters
+        const word = 'SLEEP';
+        const spacing = fontSize * 0.28;
+        const totalW = wordMaskCtx.measureText(word).width + spacing * (word.length - 1);
+        let cursorX = mw * 0.5 - totalW * 0.5;
+
+        for (let i = 0; i < word.length; i++) {
+          const ch = word[i];
+          const cw = wordMaskCtx.measureText(ch).width;
+          wordMaskCtx.fillText(ch, cursorX + cw * 0.5, mh * 0.48);
+          cursorX += cw + spacing;
+        }
+        wordMaskCtx.restore();
+      }
+
+      function drawVolumetricSleepWord(now, breathEase) {
+        if (introFade <= 0.005) return;
+
+        // Light source orbits gently behind the word and reacts subtly to pointer
+        const lightX = width * 0.5 + Math.sin(now * 0.00045) * (width * 0.14) - camX * 2.2;
+        const lightY = height * 0.46 + Math.cos(now * 0.00035) * (height * 0.07) - camY * 2.2;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        // Multi-pass radial light-ray extrusion from lightX/lightY through "SLEEP"
+        const samples = 26;
+        const maxStretch = 0.28 + breathEase * 0.05;
+
+        for (let i = samples; i >= 0; i--) {
+          const t = i / samples; // 1 = furthest beam, 0 = crisp core word
+          const scale = 1 + t * maxStretch;
+          const offsetX = (width * 0.5 - lightX) * (t * 0.24);
+          const offsetY = (height * 0.48 - lightY) * (t * 0.24);
+          const alpha = (i === 0 ? 0.22 : (1 - t) * 0.026) * introFade;
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(width * 0.5 + offsetX, height * 0.48 + offsetY);
+          ctx.scale(scale, scale);
+          ctx.drawImage(
+            wordMaskCanvas,
+            -width * 0.5,
+            -height * 0.5,
+            width,
+            height
+          );
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function createStar(randomZ) {
+        const colors = [
+          '232, 213, 196', // warm dusty cream
+          '201, 183, 162', // muted parchment
+          '168, 152, 128', // muted slate-gold
+          '245, 166, 35'   // faint amber (used sparingly)
+        ];
+        const color = colors[Math.random() < 0.14 ? 3 : Math.floor(Math.random() * 3)];
+        return {
+          x: (Math.random() - 0.5) * 2.4,
+          y: (Math.random() - 0.5) * 1.9,
+          z: randomZ ? Math.random() : 1.0,
+          speed: 0.00075 + Math.random() * 0.00085, // very slow, hypnotic forward drift
+          baseSize: 0.8 + Math.random() * 1.2,
+          color,
+          maxAlpha: 0.16 + Math.random() * 0.22 // intentionally dim & low-brightness
+        };
+      }
+
+      function initStars() {
+        stars.length = 0;
+        const count = Math.min(85, Math.floor((window.innerWidth * window.innerHeight) / 14000));
+        for (let i = 0; i < count; i++) {
+          stars.push(createStar(true));
+        }
+      }
+
+      window.addEventListener('resize', () => {
+        if(sleeping)return;
+        resizeCanvas();
+        resizeGodRayCanvas();
+        initStars();
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        targetCamX = (e.clientX / width - 0.5) * 44;
+        targetCamY = (e.clientY / height - 0.5) * 28;
+      });
+
+      resizeCanvas();
+      initGodRayShader();
+      initStars();
+
+      /* ===================================================================
+         4. BREATHING RHYTHM (5s Inhale / 5s Exhale — ultra gentle)
+         =================================================================== */
+      const BREATH_CYCLE_MS = 10000; // 10 seconds total
+      let lastBreathPhase = '';
+
+      function getBreathState(nowMs) {
+        const t = (nowMs % BREATH_CYCLE_MS) / BREATH_CYCLE_MS; // 0..1
+        // Smooth cosine wave: 0 (exhaled) -> 1 (inhaled) -> 0 (exhaled)
+        const ease = 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
+        const phase = t < 0.5 ? 'Inhale Slowly' : 'Exhale Softly';
+        return { ease, phase, t };
+      }
+
+      /* ===================================================================
+         5. RENDER LOOP: 3D Starfield, Retro Moon, Horizon Grid & Embers
+         =================================================================== */
+      let hold=null,rescue=null,slow=1;
+      function render(now) {
+        const seconds=rescue===null?0:Math.max(0,(now-rescue)/1000);
+        const pressure=hold===null?0:ease((now-hold)/950);
+        slow=rescue===null?1-.96*pressure:.04*(1-ease(seconds/7));
+        if(rescue!==null&&seconds>=10){
+          night(now,seconds,1);
+          if(!sleeping)requestAnimationFrame(render);
+          return;
+        }
+        if(returning!==null)wake(now);
+        const elapsed=hasEnteredApp?Math.max(0,now-began):0;
+        const previousDepth=depth;
+        depth=gentle?0:ease(elapsed/4200);
+        if(hasEnteredApp && introFade>0){
+          introFade=1-ease(gentle?elapsed/320:(elapsed-260)/3050);
+          godrayCanvas.style.transform='translateY('+(-14*depth)+'%) scale('+(1+depth*1.45)+')';
+          if(introFade<.006)godrayCanvas.hidden=true;
+        }
+
+        const progressDim = hasEnteredApp
+          ? 0.18 + 0.82 * Math.max(0, remainingSec / TOTAL_DURATION_SEC)
+          : 1.0;
+        const breath = getBreathState(now);
+
+        if (breath.phase !== lastBreathPhase) {
+          lastBreathPhase = breath.phase;
+          
+        }
+
+        // Clear to pure pitch black
+        ctx.fillStyle = '#050507';
+        ctx.fillRect(0, 0, width, height);
+
+        // Smooth camera parallax lerp
+        camX += (targetCamX - camX) * 0.035;
+        camY += (targetCamY - camY) * 0.035;
+
+        const cx = width * 0.5 - camX;
+        const horizonY = height * (0.58-.07*depth) - camY;
+        const baseRadius = Math.min(width, height) * (0.14 + breath.ease * 0.055);
+        const moonCenterY = horizonY - baseRadius * 0.22;
+
+        // --- A0. Atmospheric Volumetric Fog Glow (Deep Horizon Haze) ---
+        const fogGrad = ctx.createRadialGradient(cx, moonCenterY, baseRadius * 0.15, cx, moonCenterY, Math.max(width, height) * 0.55);
+        fogGrad.addColorStop(0, `rgba(245, 166, 35, ${(0.045 + breath.ease * 0.025) * progressDim})`);
+        fogGrad.addColorStop(0.35, `rgba(224, 122, 95, ${(0.022 + breath.ease * 0.012) * progressDim})`);
+        fogGrad.addColorStop(1, 'rgba(5, 5, 7, 0)');
+        ctx.fillStyle = fogGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // --- A1. Flowing Glowing Light Strands (sztanki-inspired energy ribbons) ---
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let l = 0; l < lightStrands.length; l++) {
+          const st = lightStrands[l];
+          const baseY = height * (0.5 + st.yOffset) - camY * 0.45;
+          const step = Math.max(18, Math.floor(width / 52));
+          ctx.beginPath();
+          for (let x = -20; x <= width + 20; x += step) {
+            const wave =
+              Math.sin(x * st.freq + now * st.speed + st.phase) * st.amp * (0.65 + breath.ease * 0.55) +
+              Math.cos(x * st.freq * 0.55 - now * st.speed * 0.7) * (st.amp * 0.45);
+            const y = baseY + wave;
+            if (x === -20) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = `rgba(${st.color}, ${(st.alpha * progressDim).toFixed(3)})`;
+          ctx.lineWidth = st.width;
+          ctx.shadowBlur = 18;
+          ctx.shadowColor = `rgba(${st.color}, 0.55)`;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // --- A. Soft 3D Starfield Drifting Toward Viewer ---
+        const fov = Math.max(width, height) * 0.62;
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          s.z -= slow*s.speed+(depth-previousDepth)*.24;
+
+          if (s.z <= 0.04) {
+            stars[i] = createStar(false);
+            continue;
+          }
+
+          const perspective = 1 / s.z;
+          const sx = cx + s.x * fov * perspective * 0.36;
+          const sy = horizonY + s.y * fov * perspective * 0.36 - baseRadius * 0.18;
+
+          // Respawn if star leaves viewport
+          if (sx < -40 || sx > width + 40 || sy < -40 || sy > height + 40) {
+            stars[i] = createStar(false);
+            continue;
+          }
+
+          // Smooth fade in from horizon (z: 1 -> 0.55), gentle fade out very close (z: 0.22 -> 0.04)
+          const depthFade = s.z > 0.55
+            ? (1 - s.z) / 0.45
+            : s.z < 0.22
+              ? Math.max(0, (s.z - 0.04) / 0.18)
+              : 1;
+
+          const edgeDist = Math.max(Math.abs(sx - cx) / (width * 0.52), Math.abs(sy - height * 0.5) / (height * 0.52));
+          const edgeFade = edgeDist > 0.8 ? Math.max(0, 1 - (edgeDist - 0.8) / 0.25) : 1;
+
+          const radius = Math.min(2.6, s.baseSize * (0.45 + (1 - s.z) * 1.45));
+          const alpha = s.maxAlpha * depthFade * edgeFade * progressDim;
+
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${s.color}, ${alpha.toFixed(3)})`;
+          ctx.fill();
+        }
+
+        // --- A2. Volumetric "SLEEP" Title Light Beams (WebGL Shader + Fallback) ---
+        if (gl && glProgram) {
+          renderGodRays(now);
+        } else {
+          ctx.save();
+          ctx.translate(width/2,height*(.5-.14*depth));
+          ctx.scale(1+depth*1.45,1+depth*1.45);
+          ctx.translate(-width/2,-height/2);
+          ctx.globalCompositeOperation='lighter';for(let i=0;i<3;i++)drawVolumetricSleepWord(now, breath.ease);
+          ctx.restore();
+        }
+
+        if(rescue!==null||hold!==null)night(now,seconds,pressure);
+        else fall(now);
+        if(launch!==null){
+          const fade=ease((now-launch-30000)/9000);
+          if(fade>0){pen.globalAlpha=fade;pen.fillStyle="#000";pen.fillRect(0,0,width,height);pen.globalAlpha=1}
+          finale(now);
+        }
+        if(!sleeping)requestAnimationFrame(render);
+      }
+      const sky=document.querySelector('#sky'),film=document.querySelector('#meteors'),pen=film.getContext('2d'),field=document.querySelector('input'),hint=document.querySelector('footer p');
+      const slots=[[26,27],[73,41],[31,60],[64,15],[70,68],[24,10],[26,44],[74,28]];
+      const falling=[];
+      const enter=document.querySelector('#enter'),panel=document.querySelector('footer');
+      const gentle=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      const ease=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+      let began=0,formed=0,depth=0;
+      const dawn=document.querySelector('#dawn'),homeDawn=document.querySelector('#homeDawn'),link=document.querySelector('#dawnLink'),list=document.querySelector('#dawnList'),promise=document.querySelector('#promise');
+      const key='tomorrow-stars-v1', lights=[];
+      let saved=[],local=true,message;
+      try{saved=JSON.parse(localStorage.getItem(key)||'[]').filter(x=>typeof x==='string')}catch{local=false}
+      function sync(){
+        homeDawn.hidden=hasEnteredApp||!saved.length||returning!==null;
+        homeDawn.textContent='✦ Morning · '+saved.length;
+        link.textContent='✦ Morning view'+(saved.length?' · '+saved.length:'');
+      }
+      function write(){
+        try{if(saved.length)localStorage.setItem(key,JSON.stringify(saved));else localStorage.removeItem(key);local=true}catch{local=false}
+        sync();
+      }
+      function morning(){
+        list.textContent='';
+        document.querySelector('#where').textContent=local?'Saved in this browser until you clear them.':'Temporary preview · Only available in this tab.';
+        if(!saved.length)list.textContent='Hold a thought in the night sky to leave it here.';
+        saved.forEach((label,i)=>{
+          const row=document.createElement('div'),name=document.createElement('span'),done=document.createElement('button');
+          name.textContent='✦　'+label;done.textContent='Clear';
+          done.onclick=()=>{saved.splice(i,1);write();morning()};
+          row.append(name,done);list.append(row);
+        });
+        if(!dawn.open)dawn.showModal();
+      }
+      homeDawn.onclick=link.onclick=morning;
+      document.querySelector('#backNight').onclick=()=>dawn.close();
+      function keep(label,x,y){
+        saved.push(label);write();
+        const light=document.createElement('div'),i=lights.length;
+        light.className='emberStar';light.textContent='✦';
+        light.style.left=x+'px';light.style.top=y+'px';document.body.append(light);
+        const dx=width*(.14+.72*((.47+i*.618)%1))-x,dy=height*(.05+.13*((.3+i*.37)%1))-y;
+        light.animate([{transform:'translate(-50%,-50%) scale(1.6)',opacity:1},{transform:'translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px)) scale(.39)',opacity:.8}],{duration:gentle?1:2600,easing:'cubic-bezier(.2,.5,.2,1)',fill:'forwards'});
+        lights.push(light);
+        promise.textContent=local?'It can wait until tomorrow.':'Saved for this tab only.';
+        message?.cancel();message=promise.animate([{opacity:0},{opacity:1,offset:.25},{opacity:1,offset:.65},{opacity:0}],{duration:2500});
+      }
+      const names=['Tomorrow','Can I?','Less time'];
+      enter.onclick=()=>{
+        if(hasEnteredApp||rescue!==null)return;
+        tryMusic.hidden=music.hidden=enter.hidden=true;
+        if(+sound.value)playMusic(1,+sound.value);
+        hasEnteredApp=true;homeDawn.hidden=true;
+        began=performance.now();
+      };
+      let launch=null;
+      let pointer,shade=0;
+      enter.oncontextmenu=e=>e.preventDefault();
+      enter.onpointerdown=e=>{
+        if(!e.isPrimary||e.button!==0||hasEnteredApp||returning!==null||rescue!==null)return;
+        pointer=e.pointerId;hold=performance.now();enter.setPointerCapture(pointer);
+      };
+      enter.onpointercancel=enter.onlostpointercapture=e=>{if(e.pointerId===pointer)hold=null};
+      enter.onpointerup=e=>{
+        if(hold===null||e.pointerId!==pointer)return;
+        const time=performance.now(),ms=time-hold;hold=null;
+        if(ms<650)return;
+        shade=.68*ease(ms/950);rescue=time;
+        enter.hidden=homeDawn.hidden=music.hidden=tryMusic.hidden=true;
+        playMusic(1,3);
+      };
+      const flecks=Array.from({length:24},(_,i)=>[i*2.39996,.1+.52*((i*.371)%1),i*.831,2+(i*7)%9]);
+      function night(now,t,pressure){
+        if(film.width!==canvas.width||film.height!==canvas.height){film.width=canvas.width;film.height=canvas.height;pen.setTransform(dpr,0,0,dpr,0,0)}
+        pen.clearRect(0,0,width,height);pen.save();
+        pen.globalAlpha=rescue===null?.68*pressure:shade+(1-shade)*ease(t/10);
+        pen.fillStyle='#000';pen.fillRect(0,0,width,height);
+        const p=t%10,b=p<4?ease(p/4):1-ease((p-4)/6),pulse=b*ease((t-24)/6);
+        function glow(x,y,r,a,color){
+          const g=pen.createRadialGradient(x,y,0,x,y,r);
+          g.addColorStop(0,'rgba('+color+',1)');g.addColorStop(.075,'rgba('+color+',.68)');g.addColorStop(.28,'rgba('+color+',.14)');g.addColorStop(1,'rgba('+color+',0)');
+          pen.globalAlpha=a;pen.fillStyle=g;pen.fillRect(x-r,y-r,r*2,r*2);
+        }
+        const size=Math.min(width,height);
+        if(t>4&&t<90){
+          const wash=ease((t-4)/12)*(1-ease((t-60)/30));
+          glow(width*.51,height*.49,size*(.84+.16*pulse),wash*(.085+.085*pulse),'115,90,151');
+          for(const [angle,d,seed,r] of flecks){
+            const age=ease((t-6-seed*.55)/15)*(1-ease((t-60-seed*.68)/17));
+            if(!age)continue;
+            const z=gentle?1:1+.39*Math.sin(t*.057+seed)+.085*pulse;
+            const x=width*(.5+Math.cos(angle)*d*z),y=height*(.5+Math.sin(angle)*d*z);
+            const a=age*(.31+.18*Math.sin(seed+t*.27)+.23*pulse);
+            glow(x,y,r*z*1.8,a,'255,202,126');glow(x,y,r*z*4,.24*a,'239,132,57');
+          }
+        }
+        pen.restore();
+        if(t>=90){dark.style.opacity=1;dark.hidden=false;sleeping=true}
+      }
+      
+      const digits=[
+        'M0 -48 C-38 -48 -38 48 0 48 C38 48 38 -48 0 -48Z M0 -3 V3',
+        'M-25 -25 L0 -48 V47 M-28 47 H28',
+        'M-28 -26 C-21 -62 33 -52 27 -17 Q26 -4 11 11 L-27 47 H29',
+        'M-25 -46 H24 L-7 -6 C41 -13 37 50 -3 48 Q-20 48 -29 34',
+        'M17 48 V-47 H11 L-32 18 H32',
+        'M26 -46 H-21 L-25 -3 C23 -24 42 17 18 41 Q-4 58 -29 36',
+        'M24 -42 C-15 -65 -38 0 -23 34 C-9 61 32 47 27 14 C22 -16 -17 -12 -27 10',
+        'M-29 -46 H29 L-10 48',
+        'M0 -3 C-37 -10 -31 -48 0 -48 C31 -48 37 -10 0 -3 C-41 6 -36 48 0 48 C36 48 41 6 0 -3Z',
+        'M-24 42 C15 65 38 0 23 -34 C9 -61 -32 -47 -27 -14 C-22 16 17 12 27 -10'
+      ].map(d=>new Path2D(d));
+      function numeral(n,scale,alpha){
+        pen.save();pen.scale(scale,scale);
+        pen.lineWidth=5;pen.lineJoin='round';pen.lineCap='round';
+        pen.strokeStyle='#ffc373';pen.globalAlpha=alpha;
+        pen.shadowColor='#ff9c4266';pen.shadowBlur=10;
+        if(n===10){pen.translate(-49,0);pen.stroke(digits[1]);pen.translate(98,0);pen.stroke(digits[0])}
+        else pen.stroke(digits[n]);
+        pen.restore();
+      }
+      // Preview keys are inactive while writing a thought.
+      window.addEventListener('keydown',e=>{
+        if(rescue!==null||returning!==null||e.target===field||e.target===sound||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+        if(e.key.toLowerCase()==='m'){sound.value=+sound.value?'0':'10';playMusic(hasEnteredApp?1:0,+sound.value);return}
+        const offset={c:0,z:30,b:48,f:148,d:164,r:78,l:138}[e.key.toLowerCase()];
+        if(typeof offset!=='number')return;
+        if(!hasEnteredApp&&+sound.value)playMusic(1,+sound.value);
+        hasEnteredApp=true;homeDawn.hidden=true;tryMusic.hidden=music.hidden=enter.hidden=panel.hidden=sky.hidden=godrayCanvas.hidden=true;
+        began=performance.now()-5000;depth=1;introFade=0;falling.length=0;
+        launch=performance.now()-offset*1000;automate();
+        if(sleeping){dark.hidden=true;sleeping=false;resizeCanvas();requestAnimationFrame(render)}
+      });
+      let atlas;
+      function makeNight(){
+        let seed=8276;
+        const r=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),g=()=>r()+r()+r()+r()-2;
+        function layer(w,h,k,draw){
+          const l=document.createElement('canvas');l.width=w*k;l.height=h*k;
+          const c=l.getContext('2d');c.scale(k,k);c.translate(w/2,h/2);
+          function dot(x,y,color,a,s){c.fillStyle=color;c.globalAlpha=Math.min(1,a);c.fillRect(x,y,s,s)}
+          draw(dot);return l;
+        }
+        const clouds=[0,1].map(j=>layer(1120,1120,1.6,d=>{
+          for(let i=0;i<16500;i++){
+            let a=r()*6.283,rad=365+66*Math.cos(2*a+1.5*j)+g()*(52+32*Math.sin(3*a+j));
+            if(i%5===0)rad=140+570*r();
+            const x=rad*Math.cos(a),y=rad*Math.sin(a);
+            const s=.42+1.64*r()**6;
+            d(x,y,i%6?'#dfdefc':'#ffebbc',(.18+.67*r())*(.75+.24*Math.cos(a*4+j)),s);
+            if(s>1.8)d(x-1,y-1,'#a9a5ff',.1,4)
+          }
+        }));
+        const bed=layer(700,390,2,d=>{
+          const gold='#ffd58a',ice='#e2dcff',milk='#fff6e4';
+          function line(n,fn,color,w=2,a=.55){
+            for(let i=0;i<n;i++){let [x,y]=fn(r());d(x+g()*w,y+g()*w,color,a*r()+.08,.45+1.05*r())}
+          }
+          for(let i=0;i<22000;i++){
+            const u=r(),v=r(),x=-213+423*u+v*43,y=74-134*v+7*Math.sin(3*u)+8*g();
+            d(x,y,i%33?ice:gold,.04+.31*r(),.45+.84*r())
+          }
+          for(const x of [-213,210]){
+            const h=x<0?193:158;
+            line(1900,t=>[x-9*Math.sin(t*3.14),106-h*t],gold,3);
+            line(850,t=>[x+44-6*Math.sin(t*3.14),-60+(27-h*.52)*t],gold,2);
+            line(650,t=>[x+44*t,-h+106+(h*.48-139)*t-10*Math.sin(t*3.14)],gold);
+            line(380,t=>[x+4*g(),106-h+4*g()],milk);
+          }
+          line(1750,t=>[-213+423*t,74+7*Math.sin(t*3.14)],gold,2,.38);
+          line(1100,t=>[-165+420*t,-62+6*Math.sin(t*3.14)],ice,4,.24);
+          for(let i=0;i<2450;i++){
+            let x=g()*39,y=g()*26;
+            d(-146+x-y*.39,-14+y+x*.23,milk,.16+.38*r(),.6+r())
+          }
+          for(let j=0;j<4;j++)line(790,t=>[-100+48*t+j*72+11*Math.sin(t*3+j),79-t*139],ice,5,.24);
+          for(let i=0;i<55;i++)d(-183+r()*380,-53+r()*124,gold,.92,1.7);
+          line(600,t=>[-301+74*t,58],gold,2,.35);
+          for(let x of [-295,-233])line(210,t=>[x,58+50*t],ice,2,.23);
+          line(600,t=>[-264+(t-.5)*41,35+g()*12],gold,3);
+          line(270,t=>[-264,37+t*19],milk);
+        });
+        const quilt=layer(480,240,3,d=>{
+          const ridge=x=>34-68*Math.exp(-(((x+49)/65)**2))-43*Math.exp(-(((x-47)/69)**2))-21*Math.exp(-(((x-119)/36)**2));
+          for(let i=0;i<16800;i++){
+            const x=-113+r()*286,v=r(),top=ridge(x),y=top+(49-top)*v;
+            const fold=Math.cos(x*.103+v*3+Math.sin(x*.08)*1.8);
+            d(x+g()*2,y+g()*2,'#bfc5ff',(.12+.14*fold+.34*(1-v)**3)*r(),.6+r());
+          }
+          for(let i=0;i<2400;i++){
+            const x=r()*276-108;
+            d(x,ridge(x)+g()*3,'#e4e0ff',.1+.66*r(),.55+r());
+          }
+          for(let i=0;i<850;i++){
+            const v=r();
+            d(-90+g()*3-19*v+7*Math.sin(5*v),-23+v*67,'#fff1d3',r()*.52,1.1);
+          }
+        });
+        const zed=layer(64,64,3,d=>{
+          for(let i=0;i<1050;i++){
+            const a=r()*3,u=a%1;
+            d((a<1?-15+30*u:a<2?15-30*u:-15+30*u)+g()*1.6,(a<1?-17:a<2?-17+34*u:17)+g()*1.6,'#ffdf9e',r()*.9,.5+r());
+          }
+        });
+        return {bed,clouds,quilt,zed}
+      }
+      function haven(t,arrival,breath,dim){
+        atlas??=makeNight();
+        const m=Math.min(width,height),k=Math.min(width/850,height/700,1.2),b=gentle?0:breath;
+        const alpha=arrival*dim*(1-.75*ease((t-91)/58));
+        pen.save();pen.fillStyle='#0b0a17';pen.globalAlpha=alpha;pen.fillRect(-width/2,-height/2,width,height);
+        for(let j=0;j<2;j++){
+          pen.save();pen.scale(width/1000,height/1000);
+          pen.rotate(gentle?0:(j?1:-1)*t*.004);
+          let f=(1+.046*b)*(1+.32*(1-arrival))*(1+.28*ease((t-110)/42));
+          pen.scale(f,f);pen.globalAlpha=alpha*(j?.65:.95);
+          pen.drawImage(atlas.clouds[j],-560,-560,1120,1120);pen.restore()
+        }
+        pen.translate(0,-.095*height+(gentle?0:Math.sin(t*.22)*m*.006));
+        let z=k*(.55+.45*arrival)*(1+.033*b);
+        pen.scale(z,z);
+        pen.globalAlpha=alpha*(1-ease((t-124)/23));pen.drawImage(atlas.bed,-350,-195,700,390);
+        pen.save();
+        pen.translate(-119,-11);pen.rotate(-.28);
+        const veil=pen.createRadialGradient(1,0,3,1,0,34);
+        veil.addColorStop(0,'#0b0a17fa');veil.addColorStop(.52,'#0b0a17ce');veil.addColorStop(1,'#0b0a1700');
+        pen.fillStyle=veil;pen.fillRect(-35,-35,72,72);
+        pen.beginPath();pen.moveTo(-9,-3);pen.quadraticCurveTo(1,6,12,-3);
+        pen.lineCap='round';pen.lineWidth=2.15;pen.strokeStyle='#ffeccaca';
+        pen.shadowBlur=3;pen.shadowColor='#ffd39388';pen.stroke();pen.restore();
+        pen.save();pen.translate(0,48);pen.scale(1,1+.105*b);pen.drawImage(atlas.quilt,-240,-168,480,240);pen.restore();
+        const level=pen.globalAlpha;
+        for(let n=0;n<3;n++){
+          const u=gentle?(n+.5)/3:((t-40)/12+n/3)%1;
+          if(u<0)continue;
+          pen.save();pen.translate(-131+95*u,-59-107*u+8*Math.sin(u*5));pen.rotate(-.22+.13*Math.sin(6*u));
+          const size=28+42*u;
+          pen.globalAlpha=level*(gentle?1:ease(u/.14)*ease((1-u)/.16));
+          pen.drawImage(atlas.zed,-size/2,-size/2,size,size);pen.restore()
+        }
+        let a=alpha*(.84+.16*b)*(1-ease((t-140)/16));
+        pen.globalCompositeOperation='lighter';
+        halo(-264,34,93+18*b,'#ff8f22',a*.5);halo(-264,34,39,'#ffbe44',a);
+        halo(-264,34,18,'#fff4b1',a);halo(-264,34,10,'#fffef5',a);
+        pen.restore()
+      }
+      const dark=document.querySelector('#dark'),sound=document.querySelector('#sound');
+      let returning=null,ac;
+      sync();
+      dark.onclick=()=>{
+        if(!sleeping)return;
+        rescue=null;pen.clearRect(0,0,width,height);returning=performance.now();
+        sleeping=false;hasEnteredApp=false;
+        lights.splice(0).forEach(l=>l.remove());launch=null;began=formed=depth=introFade=0;
+        camX=camY=targetCamX=targetCamY=0;
+        falling.length=0;sky.textContent='';sky.hidden=false;
+        panel.hidden=enter.hidden=true;field.value='';
+        sound.value='0';sound.onchange();
+        resizeCanvas();resizeGodRayCanvas();initStars();
+        godrayCanvas.hidden=false;
+        requestAnimationFrame(render);
+      };
+      function wake(now){
+        const p=ease((now-returning)/(gentle?1100:5200));
+        const zoom=gentle?1:1+.22*(1-p);
+        const blur=gentle?0:11*(1-p)**2;
+        introFade=ease((p-.08)/.92);
+        dark.style.opacity=1-ease(p/.86);
+        for(const layer of [canvas,godrayCanvas]){
+          layer.style.transform=p===1?'':'scale('+zoom+')';
+          layer.style.filter=p===1?'':'blur('+blur+'px)';
+        }
+        if(p===1){
+          returning=null;sync();dark.hidden=true;tryMusic.hidden=music.hidden=enter.hidden=false;
+          introFade=1;
+        }
+      }
+      const music=document.querySelector('#listen');
+      
+      const tryMusic=document.querySelector('#tryMusic'),controls=document.querySelector('#compare'),mode=document.querySelector('#mode');
+      let testing=false,following=true;
+      function automate(){
+        const player=players[0];
+        if(!player||!player.tone)return;
+        const start=ac.currentTime, elapsed=rescue!==null?(performance.now()-rescue)/1000-30:launch===null?-1000:(performance.now()-launch)/1000-48;
+        const gain=player.level.gain,cut=player.tone.frequency;
+        for(const param of [gain,cut]){
+          const v=param.value;
+          param.cancelScheduledValues(start);
+          param.setValueAtTime(v,start);
+        }
+        function step(d){
+          const t=elapsed+d, p=Math.max(0,t)%10;
+          const b=p<4?ease(p/4):1-ease((p-4)/6);
+          const mix=rescue!==null?ease((t+6)/6)*(1-ease((t-30)/30)):following?ease((t+3)/3)*(1-ease((t-96)/8)):0;
+          const rest=ease((t-100)/15);
+          gain.linearRampToValueAtTime(.75+mix*(.50*b-.25)-.15*rest,start+d);
+          cut.exponentialRampToValueAtTime(1550*Math.pow((390+1460*b*b)/1550,mix)*(1-.47*rest),start+d);
+        }
+        step(.45);
+        if(elapsed>-100)for(let i=10;i<=Math.ceil((116-elapsed)*20);i++)step(i/20);
+      }
+      mode.onclick=()=>{
+        following=!following;
+        mode.textContent=following?'Breathing':'Steady';
+        automate();
+      };
+      document.querySelector('#exitTest').onclick=()=>location.reload();
+      tryMusic.onclick=musicPreview;
+      async function musicPreview(){
+        if(testing)return;
+        testing=true;tryMusic.hidden=music.hidden=enter.hidden=true;
+        sound.value='10';controls.hidden=true;
+        playMusic(1,10);
+
+        hasEnteredApp=true;homeDawn.hidden=true;sky.hidden=panel.hidden=godrayCanvas.hidden=true;
+        began=performance.now()-5000;depth=1;introFade=0;
+        launch=performance.now()-40400;automate();
+      };
+      const buffers=[],players=[];
+      let revision=0;
+      function stopMusic(){
+        revision++;
+        for(const {src,vol} of players.splice(0)){
+          const now=ac.currentTime;
+          const level=vol.gain.value;
+          vol.gain.cancelScheduledValues(now);vol.gain.setValueAtTime(level,now);
+          vol.gain.linearRampToValueAtTime(0,now+2.5);src.stop(now+2.6);
+        }
+      }
+      async function playMusic(index,minutes){
+        stopMusic();const token=revision;
+        if(!minutes)return;
+        try{
+          ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+          await ac.resume();
+          if(!buffers[index]){
+            const bytes=Uint8Array.from(atob(document.getElementById('audio'+index).textContent),c=>c.charCodeAt(0));
+            buffers[index]=ac.decodeAudioData(bytes.buffer).then(buffer=>{
+              const length=Math.round(buffer.sampleRate*(index?2:6)),offset=buffer.length-length;
+              for(let c=0;c<buffer.numberOfChannels;c++){
+                const x=buffer.getChannelData(c);
+                for(let j=0;j<length;j++){
+                  const angle=j/length*Math.PI*.5;
+                  x[offset+j]=x[offset+j]*Math.cos(angle)+x[j]*Math.sin(angle);
+                }
+              }
+              return buffer;
+            });
+          }
+          const buf=await buffers[index];
+          if(token!==revision)return;
+          const src=ac.createBufferSource(),vol=ac.createGain();
+          src.buffer=buf;src.loop=true;src.loopStart=index?2:6;src.loopEnd=buf.duration;
+          const tone=index?ac.createBiquadFilter():null,level=ac.createGain();
+          if(tone){tone.type='lowpass';tone.frequency.value=1550;tone.Q.value=-3;level.gain.value=.75;src.connect(tone).connect(level).connect(vol)}
+          else src.connect(vol);
+          vol.connect(ac.destination);
+          const now=ac.currentTime,end=now+minutes*60;
+          vol.gain.setValueAtTime(0,now);vol.gain.linearRampToValueAtTime(rescue!==null?.32:.65,now+(rescue!==null?10:2.6));
+          vol.gain.setValueAtTime(rescue!==null?.32:.65,end-(rescue!==null?90:10));vol.gain.linearRampToValueAtTime(0,end);
+          src.start(now,0);src.stop(end);players.push({src,vol,tone,level});automate();
+        }catch(err){buffers[index]=null;sound.value='0';hint.textContent='Music unavailable. Try opening in your browser.'}
+      }
+      music.onclick=()=>{sound.value=+sound.value?'0':'10';playMusic(0,+sound.value)};
+      sound.onchange=()=>playMusic(1,+sound.value);
+      const cueCache=new Map();
+      function cue(text,p){
+        if(!cueCache.has(text)){
+          const layer=document.createElement('canvas'),c=layer.getContext('2d');
+          const font=text!==text.toUpperCase()?'italic 84px Georgia,serif':'300 78px monospace';
+          c.font=font;
+          const label=text!==text.toUpperCase()?text:text.split('').join(' ');
+          layer.width=Math.ceil(c.measureText(label).width)+48;layer.height=148;
+          c.font=font;c.fillStyle='#ffdaa7';c.textAlign='center';c.textBaseline='middle';
+          c.fillText(label,layer.width/2,74);cueCache.set(text,layer);
+        }
+        const img=cueCache.get(text);
+        const scale=gentle?1:.67/(1-.84*p);
+        const w=Math.min(width*(text.length>18?.78:.56),Math.min(width,height)*.48*img.width/600)*scale;
+        const h=w*img.height/img.width;
+        pen.save();pen.imageSmoothingEnabled=true;pen.imageSmoothingQuality='high';
+        pen.globalAlpha=.85*ease(p/.22)*(1-ease((p-.57)/.43));
+        pen.drawImage(img,-w/2,-h/2,w,h);pen.restore();
+      }
+      let sleeping=false;
+      function halo(x,y,r,c,a){
+        const g=pen.createRadialGradient(x,y,0,x,y,r);
+        g.addColorStop(0,c);g.addColorStop(.22,c+'70');g.addColorStop(1,c+'00');
+        pen.globalAlpha=a;pen.fillStyle=g;pen.fillRect(x-r,y-r,r*2,r*2);
+      }
+      function finale(now){
+        const t=(now-launch)/1000;
+        if(t<0)return;
+        const m=Math.min(width,height),W=width,H=height;
+        pen.save();pen.translate(W/2,H/2);
+        if(t<30){
+          const p=t/3%1,n=10-Math.floor(t/3);
+          const size=gentle?.21:.105/(1-.979*p)**1.1;
+
+          numeral(n,m*size/100,.75*ease(p/.23)*(1-ease((p-.82)/.18)));
+          pen.restore();return;
+        }
+        const u=t-30,travel=ease((t-34)/8),arrival=ease((t-39)/9);
+        const elapsed=Math.max(0,t-48),phase=elapsed%10;
+        const breath=phase<4?ease(phase/4):1-ease((phase-4)/6);
+        const shrink=Math.min(1,(Math.floor(elapsed/10)+(phase<4?0:1-breath))/10);
+        const dim=1-ease((t-148)/15);
+        pen.fillStyle='#000';pen.globalAlpha=ease(u/9)*.2;
+        pen.fillRect(-W,-H,W,H);
+        if(u<2)numeral(0,m*(.095-.078*ease(u/2))/100,.74*ease(u/.5)*(1-ease((u-1)/.9)));
+        if(u>1){
+          const glow=ease((u-1)/1.35)*(1-ease((u-2.4)/4));
+          halo(0,0,m*(.035+.22*ease((u-1)/3)),'#ffad53',glow*.42);
+          halo(0,0,m*.038,'#ffe3aa',glow*.85);
+        }
+        if(t>=34&&dim>0){
+          const skyAlpha=ease((t-34)/3)*(1-shrink);
+          halo(0,0,m*.87,'#273554',skyAlpha*.56);
+          for(let i=1;i<385;i++){
+            const a=i*2.39996,z=((i*.754877666)+(gentle?0:travel*1.4))%1;
+            const d=m*.058/(1.06-z),x=Math.cos(a)*d,y=Math.sin(a)*d;
+            const size=.42+1.45*z*z;
+            pen.fillStyle=i%3?'#ffe1b0':'#b7ccff';
+            pen.globalAlpha=skyAlpha*(1-arrival*.78)*(.24+.42*(i%5)/5)*Math.sin(z*Math.PI);
+            pen.fillRect(x,y,size,size);
+          }
+          haven(t,arrival,breath,dim);
+          pen.save();pen.translate(0,H*.135);
+          const p=phase<4?phase/4:(phase-4)/6;
+          if(t>=48&&t<68)cue(phase<4?'INHALE':'EXHALE',p);
+          pen.restore();
+        }
+        if(t>=148){pen.globalAlpha=1-dim;pen.fillStyle='#000';pen.fillRect(-W,-H,W,H)}
+        pen.restore();
+        if(t>=163){controls.hidden=true;testing=false;sleeping=true;dark.style.opacity=1;dark.hidden=false;document.body.style.background='#000'}
+      }
+      function passage(now){
+        if(launch!==null)return;
+        const ms=now-began;
+        while(formed<3 && ms>=(gentle?120:2380+formed*130)){
+          addStar(names[formed++],0);
+        }
+        if(panel.hidden&&ms>=(gentle?350:3540)){
+          panel.hidden=false;
+          hint.textContent='Tap to release · Hold to save for tomorrow';
+        }
+      }
+      // Slow foreground motes. Their projected size and softness grow as they pass.
+      const paths=[[.012,-.01],[-.56,.13],[.19,-.61],[.58,-.1],[-.13,.58],
+        [-.41,-.44],[.45,.41],[.03,-.07],[-.52,.36],[.43,-.4],[.01,.57],[-.06,-.56]];
+      function drift(ms){
+        ctx.save();ctx.globalCompositeOperation='lighter';
+        paths.forEach(([dx,dy],i)=>{
+          const u=(ms/(17000+(i%5)*1710)+i*.618034)%1;
+          const z=1-.86*u, q=.14/z;
+          const x=width*(.5+dx*q)+Math.sin(i*4+u*4)*12-camX*q;
+          const y=height*(.48+dy*q)+Math.cos(i*3+u*4)*10-camY*q;
+          const r=6+q*q*58,soft=ease((u-.69)/.31);
+          const g=ctx.createRadialGradient(x,y,0,x,y,r);
+          g.addColorStop(0,'#fff6d7');
+          g.addColorStop(.055,'#ffe5b0');
+          g.addColorStop(.14+soft*.17,i%3?'#ffbf665c':'#b8dfff66');
+          g.addColorStop(.45,'#edaa551c');g.addColorStop(1,'#edaa5500');
+          ctx.globalAlpha=.83*ease(ms/3300)*ease(u/.24)*(1-ease((u-.74)/.26));
+          ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
+        });
+        ctx.restore();
+      }
+      function fall(now){
+        if(film.width!==canvas.width||film.height!==canvas.height){film.width=canvas.width;film.height=canvas.height;pen.setTransform(dpr,0,0,dpr,0,0)}
+        pen.clearRect(0,0,width,height);
+        if(launch!==null&&now-launch>39000)return;
+        if(hasEnteredApp){
+          passage(now);
+          if(!gentle)drift(Math.max(0,now-began));
+          pen.save();pen.globalCompositeOperation='lighter';
+          for(let j=0;j<260;j++){
+            const t=now*.00028+j*17.32,z=(1-depth)*(.2+.06*(j%6)),
+              x=width*(.5+((j*.618034)%1-.5)/(1+z))+6*Math.cos(t*.46),
+              y=height*(.5+((j*.41357)%1-.5)/(1+z)+.24*z)+8*Math.sin(t*.6);
+            pen.globalAlpha=(.38+.26*Math.sin(t))*Math.min(1,1-introFade);
+            pen.fillStyle=j%3?'#ffc482':'#fff4df';
+            pen.beginPath();pen.arc(x,y,.35+(j%11)*.075,0,7);pen.fill();
+          }
+          pen.restore();
+        }
+        for(let i=falling.length-1;i>=0;i--){
+          const f=falling[i],t=Math.max(0,(now-f.start)/2500);
+          if(t>1.3){falling.splice(i,1);continue}
+          const point=u=>[f.x+(width*.5-f.x)*u+f.dir*width*.08*Math.sin(u*Math.PI),f.y+(height*.94-f.y)*Math.pow(u,1.65)];
+          pen.save();pen.globalCompositeOperation='lighter';
+          for(let k=42;k>=0;k--){
+            const u=t-k*.005;if(u<0||u>=1)continue;
+            const [x,y]=point(u),a=(1-k/43)**2*(1-u**3);
+            pen.globalAlpha=a;pen.fillStyle='#ffe9b3';
+            if(!k){pen.shadowBlur=17;pen.shadowColor='#ff9c39'}
+            pen.beginPath();pen.arc(x,y,(k?1.4:4)*(1-u*.8),0,7);pen.fill();
+            if(k%2===1){pen.fillStyle='#ffba66';pen.fillRect(x+Math.sin(k*45)*k*.43,y-k*.32,1.5,1.5)}
+          }
+          pen.restore()
+        }
+      }
+      function submitThought(e){
+        e.preventDefault();
+        if(launch!==null)return;const label=field.value.trim();
+        if(!label){hint.textContent='Write a thought first.';field.focus();return}
+        if(addStar(label,0,true)){field.value='';field.blur()}
+      }
+      document.querySelector('#add-star').onclick=submitThought;
+      document.querySelector('form').onsubmit=submitThought;
+      field.onkeydown=e=>{
+        if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)submitThought(e);
+      };
+      function addStar(label,delay,custom=false){
+        const slot=slots.findIndex((_,i)=>!sky.querySelector('[data-slot="'+i+'"]'));
+        if(slot<0){hint.textContent='Release a star to make room for another.';return}
+        const b=document.createElement('button'),dot=document.createElement('b'),word=document.createElement('span');
+        b.dataset.slot=slot;b.style.left=slots[slot][0]+'%';b.style.top=slots[slot][1]+'%';
+        b.style.animationDuration=(13+slot%5*1.5)+"s";b.style.animationDelay=custom?-slot*3.4+'s':'0s';dot.textContent='✦';word.textContent=label;b.title=label;
+        b.append(dot,word);sky.append(b);
+        if(custom){
+          hint.textContent='Tap to release · Hold to save for tomorrow';
+          dot.animate?.([{transform:'scale(2.6)',color:'#fff'},{transform:'scale(1)'}],{duration:1400});
+        }else b.animate?.([{opacity:0,filter:'blur(6px)'},{opacity:1,filter:'blur(0px)'}],{duration:gentle?240:1550,delay,fill:'backwards',easing:'ease-out'});
+        if(!custom)hint.textContent='Tap to release · Hold to save for tomorrow';
+        let timer,px,py,cancelled=false;
+        b.oncontextmenu=e=>e.preventDefault();
+        function stop(){clearTimeout(timer);b.classList.remove('holding')}
+        b.onpointerdown=e=>{
+          if(!e.isPrimary||e.button!==0)return;
+          cancelled=false;px=e.clientX;py=e.clientY;
+          b.setPointerCapture(e.pointerId);b.classList.add('holding');
+          timer=setTimeout(()=>{stop();release(true)},680);
+        };
+        b.onpointermove=e=>{if(b.hasPointerCapture(e.pointerId)&&Math.hypot(e.clientX-px,e.clientY-py)>22){cancelled=true;stop()}};
+        b.onpointerup=b.onpointercancel=b.onlostpointercapture=stop;
+        b.onclick=e=>{if(!cancelled||!e?.detail)release(!!e?.shiftKey)};
+        function release(save){
+          if(b.disabled||launch!==null||dawn.open)return;
+          const r=dot.getBoundingClientRect(),x=r.left+r.width/2;
+          if(save)keep(label,x,r.top+r.height/2);else falling.push({x,y:r.top+r.height/2,start:performance.now(),dir:x<width/2?1:-1});
+          b.disabled=true;b.removeAttribute('data-slot');b.style.zIndex='-1';dot.style.opacity=0;
+          b.animate?.([{opacity:1},{opacity:0,filter:'blur(7px)',translate:'0 14px'}],{duration:660,fill:'forwards'});setTimeout(()=>b.remove(),680);
+          if(formed===3&&!sky.querySelector('[data-slot]')){
+            panel.hidden=true;field.blur();field.value='';hint.textContent='';
+            lights.forEach(l=>l.animate([{filter:'opacity(1)'},{filter:'opacity(0)'}],{delay:50700,duration:26000,fill:'forwards'}));
+            launch=performance.now()+2700;automate();
+          }
+        };
+        return true;
+      }
+      requestAnimationFrame(render);
+})();
+</script>
+<!-- Audio payloads omitted. Use sleep-journey.html to play. -->

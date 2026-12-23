@@ -1,0 +1,10 @@
+.DS_Store
+xcuserdata/
+build/
+DerivedData/
+*.xcresult
+
+# This repository is public and distribution rights for the recordings are not
+# yet confirmed. Keep the masters, and the HTML that embeds them, local only.
+Audio/
+Reference/sleep-journey.html

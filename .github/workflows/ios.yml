@@ -1,0 +1,83 @@
+name: iOS
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, large]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot a simulator
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          key = lambda r: [int(n) for n in r.split("iOS-")[1].split("-")]
+          runtime = max((r for r, d in runtimes.items() if "iOS-" in r and any("iPhone" in x["name"] for x in d)), key=key)
+          phones = [d for d in runtimes[runtime] if "iPhone" in d["name"]]
+          small = [d for d in phones if "SE" in d["name"] or d["name"].endswith("e")]
+          large = [d for d in phones if "Pro Max" in d["name"]]
+          pick = ((small if sys.argv[1] == "small" else large) or phones)[-1]
+          print(runtime, pick["name"], file=sys.stderr)
+          print("UDID=" + pick["udid"])
+          ' ${{ matrix.size }} >> "$GITHUB_ENV"
+      - run: xcrun simctl bootstatus "$UDID" -b
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Snoozmos.xcodeproj -scheme Snoozmos \
+            -destination "id=$UDID" -derivedDataPath build/dd | tee build.log | grep -E "error:|warning:|TEST BUILD" 
+      - name: Test and record
+        run: |
+          set -o pipefail
+          mkdir -p out
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force out/entrance.mov & REC=$!
+          STATUS=0
+          xcodebuild test-without-building -project Snoozmos.xcodeproj -scheme Snoozmos \
+            -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath out/tests.xcresult \
+            -parallel-testing-enabled NO | tee test.log | grep -E "error:|Test Case|Executed|TEST" || STATUS=$?
+          kill -INT $REC; wait $REC || true
+          xcrun xcresulttool export attachments --path out/tests.xcresult --output-path out/shots || true
+          rm -rf out/tests.xcresult
+          exit $STATUS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.size }}
+          path: out
+          if-no-files-found: ignore
+
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unsigned device build
+        run: |
+          set -o pipefail
+          xcodebuild build -project Snoozmos.xcodeproj -scheme Snoozmos -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO \
+            | grep -E "error:|warning:|BUILD"
+      - name: Nothing temporary ships
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/Snoozmos.app
+          find "$APP" -type f
+          plutil -p "$APP/Info.plist"
+          if strings "$APP/Snoozmos" | grep -E "gesture-readout|would enter"; then exit 1; fi
+          if find "$APP" | grep -E "\.(html|png|wav|mp3|md|txt)$"; then exit 1; fi

@@ -1,0 +1,397 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		5A0000000000000000000001 /* PBXProject */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					5A0000000000000000000014 = { TestTargetID = 5A000000000000000000000A; };
+					5A000000000000000000001E = { TestTargetID = 5A000000000000000000000A; };
+				};
+			};
+			buildConfigurationList = 5A0000000000000000000002;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 5A0000000000000000000005;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5A0000000000000000000006;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5A000000000000000000000A,
+				5A0000000000000000000014,
+				5A000000000000000000001E,
+			);
+		};
+		5A0000000000000000000002 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0000000000000000000003,
+				5A0000000000000000000004,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0000000000000000000003 /* XCBuildConfiguration Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				GCC_WARN_UNUSED_VARIABLE = "YES";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "0.1";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_TESTABILITY = "YES";
+				ONLY_ACTIVE_ARCH = "YES";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				GCC_OPTIMIZATION_LEVEL = "0";
+			};
+			name = Debug;
+		};
+		5A0000000000000000000004 /* XCBuildConfiguration Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				GCC_WARN_UNUSED_VARIABLE = "YES";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "0.1";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				VALIDATE_PRODUCT = "YES";
+			};
+			name = Release;
+		};
+		5A0000000000000000000005 /* PBXGroup */ = {
+			isa = PBXGroup;
+			children = (
+				5A000000000000000000000B,
+				5A0000000000000000000015,
+				5A000000000000000000001F,
+				5A0000000000000000000006,
+			);
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000006 /* PBXGroup */ = {
+			isa = PBXGroup;
+			children = (
+				5A000000000000000000000C,
+				5A0000000000000000000016,
+				5A0000000000000000000020,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5A000000000000000000000A /* PBXNativeTarget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A000000000000000000000D;
+			buildPhases = (
+				5A0000000000000000000010,
+				5A0000000000000000000011,
+				5A0000000000000000000012,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A000000000000000000000B,
+			);
+			name = Snoozmos;
+			productName = Snoozmos;
+			productReference = 5A000000000000000000000C;
+			productType = "com.apple.product-type.application";
+		};
+		5A000000000000000000000B /* PBXFileSystemSynchronizedRootGroup */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Snoozmos;
+			sourceTree = "<group>";
+		};
+		5A000000000000000000000C /* PBXFileReference */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = Snoozmos.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5A000000000000000000000D /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A000000000000000000000E,
+				5A000000000000000000000F,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A000000000000000000000E /* XCBuildConfiguration Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				ENABLE_PREVIEWS = "YES";
+				INFOPLIST_KEY_CFBundleDisplayName = "Snoozmos";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIUserInterfaceStyle = "Dark";
+				INFOPLIST_KEY_UIStatusBarHidden = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		5A000000000000000000000F /* XCBuildConfiguration Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				ENABLE_PREVIEWS = "YES";
+				INFOPLIST_KEY_CFBundleDisplayName = "Snoozmos";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIUserInterfaceStyle = "Dark";
+				INFOPLIST_KEY_UIStatusBarHidden = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		5A0000000000000000000010 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000011 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000012 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000014 /* PBXNativeTarget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0000000000000000000017;
+			buildPhases = (
+				5A000000000000000000001A,
+				5A000000000000000000001B,
+				5A000000000000000000001C,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A000000000000000000001D,
+			);
+			fileSystemSynchronizedGroups = (
+				5A0000000000000000000015,
+			);
+			name = SnoozmosTests;
+			productName = SnoozmosTests;
+			productReference = 5A0000000000000000000016;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		5A0000000000000000000015 /* PBXFileSystemSynchronizedRootGroup */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SnoozmosTests;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000016 /* PBXFileReference */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = SnoozmosTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5A0000000000000000000017 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0000000000000000000018,
+				5A0000000000000000000019,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0000000000000000000018 /* XCBuildConfiguration Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.tests";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Snoozmos.app/Snoozmos";
+			};
+			name = Debug;
+		};
+		5A0000000000000000000019 /* XCBuildConfiguration Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.tests";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Snoozmos.app/Snoozmos";
+			};
+			name = Release;
+		};
+		5A000000000000000000001A /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A000000000000000000001B /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A000000000000000000001C /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A000000000000000000001D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A000000000000000000000A;
+			targetProxy = 5A0000000000000000000032;
+		};
+		5A0000000000000000000032 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5A0000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5A000000000000000000000A;
+			remoteInfo = Snoozmos;
+		};
+		5A000000000000000000001E /* PBXNativeTarget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0000000000000000000021;
+			buildPhases = (
+				5A0000000000000000000024,
+				5A0000000000000000000025,
+				5A0000000000000000000026,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A0000000000000000000027,
+			);
+			fileSystemSynchronizedGroups = (
+				5A000000000000000000001F,
+			);
+			name = SnoozmosUITests;
+			productName = SnoozmosUITests;
+			productReference = 5A0000000000000000000020;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		5A000000000000000000001F /* PBXFileSystemSynchronizedRootGroup */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SnoozmosUITests;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000020 /* PBXFileReference */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = SnoozmosUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5A0000000000000000000021 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0000000000000000000022,
+				5A0000000000000000000023,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0000000000000000000022 /* XCBuildConfiguration Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.uitests";
+				TEST_TARGET_NAME = "Snoozmos";
+			};
+			name = Debug;
+		};
+		5A0000000000000000000023 /* XCBuildConfiguration Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.uitests";
+				TEST_TARGET_NAME = "Snoozmos";
+			};
+			name = Release;
+		};
+		5A0000000000000000000024 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000025 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000026 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A000000000000000000000A;
+			targetProxy = 5A000000000000000000003C;
+		};
+		5A000000000000000000003C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5A0000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5A000000000000000000000A;
+			remoteInfo = Snoozmos;
+		};
+	};
+	rootObject = 5A0000000000000000000001;
+}
