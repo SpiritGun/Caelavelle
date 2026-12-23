@@ -27,8 +27,9 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
     private let queue: MTLCommandQueue
     private let lightPipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
-    private var mask: MTLTexture?
-    private var light: MTLTexture?
+    // Not "mask": UIView already has a property with that name.
+    private var titleTexture: MTLTexture?
+    private var lightTexture: MTLTexture?
     private var preparedSize = CGSize.zero
 
     private var lastElapsed: TimeInterval?
@@ -76,7 +77,7 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
     private func prepare(for size: CGSize) {
         guard size != preparedSize, let device else { return }
         preparedSize = size
-        mask = Self.makeMask(for: size, device: device)
+        titleTexture = Self.makeTitleTexture(for: size, device: device)
 
         let scale = min(contentScaleFactor, 1.5)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -84,12 +85,12 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
             height: max(1, Int(size.height * scale)), mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .private
-        light = device.makeTexture(descriptor: descriptor)
+        lightTexture = device.makeTexture(descriptor: descriptor)
     }
 
     /// The bold SLEEP silhouette. The prototype draws it at three quarters of the screen's
     /// point size, and that low resolution is what softens the letter edges.
-    private static func makeMask(for size: CGSize, device: MTLDevice) -> MTLTexture? {
+    private static func makeTitleTexture(for size: CGSize, device: MTLDevice) -> MTLTexture? {
         let width = max(1, Int(size.width * 0.75)), height = max(256, Int(size.height * 0.75))
         let fontSize = min(CGFloat(width) * 0.216, CGFloat(height) * 0.38, 220)
         let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
@@ -135,14 +136,15 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
         prepare(for: size)
         var uniforms = makeUniforms(for: size)
 
-        guard let mask, let light, let commands = queue.makeCommandBuffer(),
+        guard let titleTexture, let lightTexture, let commands = queue.makeCommandBuffer(),
               let screen = currentRenderPassDescriptor, let drawable = currentDrawable else { return }
         let offscreen = MTLRenderPassDescriptor()
-        offscreen.colorAttachments[0].texture = light
+        offscreen.colorAttachments[0].texture = lightTexture
         offscreen.colorAttachments[0].loadAction = .dontCare
         offscreen.colorAttachments[0].storeAction = .store
 
-        for (pass, pipeline, source) in [(offscreen, lightPipeline, mask), (screen, compositePipeline, light)] {
+        for (pass, pipeline, source) in [(offscreen, lightPipeline, titleTexture),
+                                           (screen, compositePipeline, lightTexture)] {
             guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<EntranceUniforms>.stride, index: 0)
@@ -164,15 +166,18 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
         veil = target >= veil ? target : max(target, veil * exp(-delta / 0.45))
 
         // The prototype eases the camera by 3.5% per frame at 60 fps.
-        let follow = 1 - pow(1 - 0.035, delta * 60)
+        let follow = CGFloat(1 - pow(1 - 0.035, delta * 60))
         camera.x += (cameraTarget.x - camera.x) * follow
         camera.y += (cameraTarget.y - camera.y) * follow
 
         var uniforms = EntranceUniforms()
-        uniforms.resolution = [Float(light?.width ?? 1), Float(light?.height ?? 1)]
+        uniforms.resolution = [Float(lightTexture?.width ?? 1), Float(lightTexture?.height ?? 1)]
         uniforms.viewport = [Float(size.width), Float(size.height)]
-        uniforms.light = [Float(0.5 + sin(t * 0.38) * 0.14 - camera.x / size.width * 0.85),
-                          Float(0.52 + cos(t * 0.28) * 0.07 + camera.y / size.height * 0.65)]
+        let leanX = Double(camera.x / size.width) * 0.85
+        let leanY = Double(camera.y / size.height) * 0.65
+        let lightX = 0.5 + sin(t * 0.38) * 0.14 - leanX
+        let lightY = 0.52 + cos(t * 0.28) * 0.07 + leanY
+        uniforms.light = [Float(lightX), Float(lightY)]
         uniforms.time = Float(t.truncatingRemainder(dividingBy: 1))
         uniforms.hold = Float(0.68 * veil)
         return uniforms
