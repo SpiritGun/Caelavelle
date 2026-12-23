@@ -9,7 +9,7 @@ struct NightView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
-        #if DEBUG || QA
+        #if DEBUG
         let saved = LaunchOptions.isFreshStart
             ? SavedThoughts(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
             : SavedThoughts()
@@ -17,7 +17,7 @@ struct NightView: View {
         let saved = SavedThoughts()
         #endif
         let session = Session(clock: CACurrentMediaTime, saved: saved)
-        #if DEBUG || QA
+        #if DEBUG
         if let time = LaunchOptions.journeyTime { session.jump(toJourney: time) }
         #endif
         _session = State(initialValue: session)

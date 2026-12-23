@@ -254,7 +254,7 @@ final class Session {
         stage = .waking
     }
 
-    #if DEBUG || QA
+    #if DEBUG
     /// Starts inside the descent, for checking one moment without sitting through the rest.
     func jump(toJourney time: TimeInterval) {
         firstThoughtsShown = Thought.first.count

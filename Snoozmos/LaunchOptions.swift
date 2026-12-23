@@ -6,7 +6,7 @@ import Foundation
 ///     -journeyTime 48    start inside the descent, 48 seconds after the countdown began
 ///     -freshStart        ignore thoughts saved earlier, and save none
 enum LaunchOptions {
-    #if DEBUG || QA
+    #if DEBUG
     static let entranceTime = number(after: "-entranceTime")
     static let journeyTime = number(after: "-journeyTime")
     static let isFreshStart = ProcessInfo.processInfo.arguments.contains("-freshStart")

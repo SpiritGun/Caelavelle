@@ -103,12 +103,3 @@ jobs:
           if strings "$APP/Snoozmos" | grep -E -- "-journeyTime|-freshStart"; then exit 1; fi
           if find "$APP" | grep -v AppIcon | grep -E "\.(html|png|md|txt)$"; then exit 1; fi
           for track in Veil-of-Night.wav low-tide-satellites-clean.mp3; do test -f "$APP/$track"; done
-      - name: Unsigned QA archive
-        run: |
-          set -o pipefail
-          xcodebuild archive -project Snoozmos.xcodeproj -scheme "Snoozmos QA" \
-            -destination "generic/platform=iOS" -archivePath build/qa CODE_SIGNING_ALLOWED=NO \
-            | grep -E "error:|warning:|ARCHIVE"
-          APP=build/qa.xcarchive/Products/Applications/Snoozmos.app
-          strings "$APP/Snoozmos" | grep -- "-journeyTime"
-          plutil -p "$APP/Info.plist" | grep -E "CFBundleIconName|ITSApp|CFBundleIdentifier|ShortVersion|CFBundleVersion"
