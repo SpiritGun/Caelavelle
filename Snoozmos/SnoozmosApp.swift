@@ -4,7 +4,7 @@ import SwiftUI
 struct SnoozmosApp: App {
     var body: some Scene {
         WindowGroup {
-            EntranceView()
+            NightView()
                 .preferredColorScheme(.dark)
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)

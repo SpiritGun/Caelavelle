@@ -4,18 +4,33 @@ import XCTest
 @MainActor
 final class SessionTests: XCTestCase {
     private var now: TimeInterval = 0
+    private var file = URL(fileURLWithPath: "/dev/null")
 
     private func makeSession() -> Session {
         now = 100
-        return Session(clock: { [unowned self] in self.now })
+        file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("saved.json")
+        return Session(clock: { [unowned self] in self.now }, saved: SavedThoughts(file: file))
     }
+
+    private func pass(_ seconds: TimeInterval, in session: Session) {
+        now += seconds
+        session.advance()
+    }
+
+    private func sessionWithThoughts() -> Session {
+        let session = makeSession()
+        session.enter()
+        pass(3.6, in: session)
+        return session
+    }
+
+    // MARK: Title
 
     func testReleaseJustUnderThresholdEnters() {
         let session = makeSession()
         session.pressBegan(at: 0)
         session.pressEnded(at: 0.64)
         XCTAssertEqual(session.stage, .entering)
-        XCTAssertEqual(session.outcomeCount, 1)
     }
 
     func testReleaseAtThresholdBeginsRescueOnly() {
@@ -23,52 +38,28 @@ final class SessionTests: XCTestCase {
         session.pressBegan(at: 0)
         session.pressEnded(at: 0.65)
         XCTAssertEqual(session.stage, .rescue)
-        XCTAssertEqual(session.lastOutcome, .rescue)
-        XCTAssertEqual(session.outcomeCount, 1)
+        XCTAssertNil(session.passage)
     }
 
-    func testCancelTakesNoPath() {
+    func testCancelledPressTakesNoPath() {
         let session = makeSession()
         session.pressBegan(at: 0)
         session.pressCancelled()
         session.pressEnded(at: 2)
         XCTAssertEqual(session.stage, .entrance)
-        XCTAssertEqual(session.lastOutcome, .cancelled)
-        XCTAssertEqual(session.outcomeCount, 1)
     }
 
-    func testRapidRepeatIsIgnoredUntilEntranceReturns() {
+    func testOnlyTheFirstOfManyTapsCounts() {
         let session = makeSession()
-        for start in stride(from: 0.0, to: 1.0, by: 0.2) {
-            session.pressBegan(at: start)
-            session.pressEnded(at: start + 0.1)
-        }
+        session.pressBegan(at: 0)
+        session.pressEnded(at: 0.1)
+        pass(1, in: session)
+        session.pressBegan(at: 1)
+        session.pressEnded(at: 2)
+        session.enter()
         session.beginRescue()
         XCTAssertEqual(session.stage, .entering)
-        XCTAssertEqual(session.outcomeCount, 1)
-
-        now += Session.temporaryReturnDelay + 0.01
-        session.advance()
-        XCTAssertEqual(session.stage, .entrance)
-        session.pressBegan(at: 5)
-        session.pressEnded(at: 6)
-        XCTAssertEqual(session.stage, .rescue)
-    }
-
-    func testBackgroundTimeDoesNotElapseAndCancelsAPress() {
-        let session = makeSession()
-        now += 3
-        session.pressBegan(at: now)
-        session.suspend()
-        session.suspend()
-        now += 600
-        XCTAssertEqual(session.elapsed, 3, accuracy: 1e-9)
-        session.resume()
-        session.resume()
-        now += 1
-        XCTAssertEqual(session.elapsed, 4, accuracy: 1e-9)
-        XCTAssertEqual(session.stage, .entrance)
-        XCTAssertEqual(session.pressure(at: now), 0)
+        XCTAssertEqual(session.passage ?? 0, 1, accuracy: 1e-9)
     }
 
     func testPressureRisesSmoothlyAndClamps() {
@@ -77,5 +68,217 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.pressure(at: 9), 0)
         XCTAssertEqual(session.pressure(at: 10.475), 0.5, accuracy: 1e-9)
         XCTAssertEqual(session.pressure(at: 60), 1)
+    }
+
+    // MARK: Thoughts
+
+    func testFirstThoughtsAppearInOrderThenControls() {
+        let session = makeSession()
+        session.enter()
+        pass(2.37, in: session)
+        XCTAssertTrue(session.thoughts.isEmpty)
+        pass(0.02, in: session)
+        XCTAssertEqual(session.thoughts.map(\.label), ["Tomorrow"])
+        pass(0.3, in: session)
+        XCTAssertEqual(session.thoughts.map(\.label), ["Tomorrow", "Can I?", "Less time"])
+        XCTAssertEqual(session.stage, .entering)
+        pass(0.9, in: session)
+        XCTAssertEqual(session.stage, .thoughts)
+    }
+
+    func testReduceMotionRemovesTravelAndStillShowsEverything() {
+        let session = makeSession()
+        session.reduceMotion = true
+        session.enter()
+        pass(0.36, in: session)
+        XCTAssertEqual(session.stage, .thoughts)
+        XCTAssertEqual(session.depth, 0)
+        XCTAssertEqual(session.titleFade, 0)
+        pass(0.1, in: session)
+        XCTAssertEqual(session.thoughts.count, 3)
+    }
+
+    func testSubmittingTrimsLimitsAndFillsFreeSlots() {
+        let session = sessionWithThoughts()
+        XCTAssertEqual(session.submit("  \n "), .empty)
+        XCTAssertEqual(session.submit("  👩‍👩‍👧 call  "), .accepted)
+        XCTAssertEqual(session.thoughts.last?.label, "👩‍👩‍👧 call")
+        XCTAssertEqual(session.submit(String(repeating: "a", count: 90)), .accepted)
+        XCTAssertEqual(session.thoughts.last?.label.count, 48)
+        for index in 0..<3 { XCTAssertEqual(session.submit("\(index)"), .accepted) }
+        XCTAssertEqual(session.thoughts.count, 8)
+        XCTAssertEqual(session.submit("ninth"), .full)
+        XCTAssertEqual(Set(session.thoughts.map(\.slot)).count, 8)
+
+        let second = session.thoughts[1]
+        session.release(second.id)
+        XCTAssertEqual(session.submit("reuses the slot"), .accepted)
+        XCTAssertEqual(session.thoughts.last?.slot, second.slot)
+    }
+
+    func testQuickLiftReleasesAndForgets() {
+        let session = sessionWithThoughts()
+        let id = session.thoughts[0].id
+        session.thoughtPressBegan(id)
+        pass(0.5, in: session)
+        session.thoughtPressEnded(id)
+        XCTAssertEqual(session.thoughts.count, 2)
+        XCTAssertEqual(session.trails.count, 1)
+        XCTAssertTrue(session.saved.items.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        pass(0.7, in: session)
+        XCTAssertTrue(session.farewells.isEmpty, "The words are forgotten once they have faded")
+        pass(3, in: session)
+        XCTAssertTrue(session.trails.isEmpty)
+    }
+
+    func testHoldSavesOnceAndNeverReleases() {
+        let session = sessionWithThoughts()
+        let id = session.thoughts[1].id
+        session.thoughtPressBegan(id)
+        pass(0.67, in: session)
+        XCTAssertTrue(session.saved.items.isEmpty)
+        pass(0.02, in: session)
+        XCTAssertEqual(session.saved.items.map(\.text), ["Can I?"])
+        session.thoughtPressEnded(id)
+        session.release(id)
+        session.keep(id)
+        pass(1, in: session)
+        XCTAssertEqual(session.saved.items.count, 1)
+        XCTAssertEqual(session.savedLights.count, 1)
+        XCTAssertTrue(session.trails.isEmpty)
+        XCTAssertEqual(session.thoughts.count, 2)
+    }
+
+    func testInterruptedHoldLeavesTheThoughtInPlace() {
+        let session = sessionWithThoughts()
+        let id = session.thoughts[0].id
+        session.thoughtPressBegan(id)
+        pass(0.4, in: session)
+        session.thoughtPressCancelled(id)
+        session.thoughtPressEnded(id)
+        pass(2, in: session)
+        XCTAssertEqual(session.thoughts.count, 3)
+
+        session.thoughtPressBegan(id)
+        session.suspend()
+        now += 50
+        session.resume()
+        session.advance()
+        XCTAssertEqual(session.thoughts.count, 3)
+        XCTAssertTrue(session.saved.items.isEmpty)
+    }
+
+    // MARK: Descent
+
+    private func sessionInJourney() -> Session {
+        let session = sessionWithThoughts()
+        for thought in session.thoughts { session.release(thought.id) }
+        return session
+    }
+
+    func testLastThoughtStartsOneDescentAfterItsTrail() {
+        let session = sessionInJourney()
+        XCTAssertEqual(session.stage, .lastTrail)
+        XCTAssertEqual(session.submit("too late"), .unavailable)
+        pass(2.69, in: session)
+        XCTAssertEqual(session.stage, .lastTrail)
+        pass(0.02, in: session)
+        XCTAssertEqual(session.stage, .journey)
+        XCTAssertEqual(session.journeyTime ?? -1, 0.01, accuracy: 1e-6)
+        pass(162.9, in: session)
+        XCTAssertEqual(session.stage, .journey)
+        pass(0.1, in: session)
+        XCTAssertEqual(session.stage, .dark)
+    }
+
+    func testReleasingEverythingEarlyWaitsForAllThree() {
+        let session = makeSession()
+        session.enter()
+        pass(2.4, in: session)
+        session.release(session.thoughts[0].id)
+        XCTAssertEqual(session.stage, .entering, "Two more are still on their way")
+    }
+
+    func testBackgroundWaitsBeforeTheDescentButNotDuringIt() {
+        let session = sessionWithThoughts()
+        let before = session.elapsed
+        session.suspend()
+        now += 600
+        session.resume()
+        XCTAssertEqual(session.elapsed, before, accuracy: 1e-9)
+
+        for thought in session.thoughts { session.release(thought.id) }
+        pass(10, in: session)
+        session.suspend()
+        now += 3600
+        session.resume()
+        session.advance()
+        XCTAssertEqual(session.stage, .dark, "A phone locked during the descent wakes to black, not a replay")
+    }
+
+    func testWakingResetsTheNightButKeepsSavedThoughts() {
+        let session = sessionWithThoughts()
+        session.keep(session.thoughts[0].id)
+        for thought in session.thoughts { session.release(thought.id) }
+        session.wake()
+        XCTAssertEqual(session.stage, .lastTrail, "Only black can be woken")
+        pass(170, in: session)
+        XCTAssertEqual(session.stage, .dark)
+
+        session.wake()
+        XCTAssertEqual(session.stage, .waking)
+        XCTAssertEqual(session.titleFade, 0)
+        session.enter()
+        XCTAssertEqual(session.stage, .waking)
+        pass(5.21, in: session)
+        XCTAssertEqual(session.stage, .entrance)
+        XCTAssertEqual(session.titleFade, 1)
+        XCTAssertEqual(session.saved.items.count, 1)
+        XCTAssertTrue(session.savedLights.isEmpty)
+
+        session.enter()
+        pass(3.6, in: session)
+        XCTAssertEqual(session.thoughts.count, 3, "A second night starts fresh")
+    }
+
+    func testRescueEndsInBlackAndReturns() {
+        let session = makeSession()
+        session.pressBegan(at: 0)
+        session.pressEnded(at: 1)
+        XCTAssertEqual(session.rescueShade, 0.68, accuracy: 1e-9)
+        pass(89.9, in: session)
+        XCTAssertEqual(session.stage, .rescue)
+        XCTAssertTrue(session.thoughts.isEmpty)
+        XCTAssertNil(session.journeyTime)
+        pass(0.2, in: session)
+        XCTAssertEqual(session.stage, .dark)
+        session.wake()
+        pass(6, in: session)
+        XCTAssertEqual(session.stage, .entrance)
+        XCTAssertNil(session.rescueTime)
+    }
+
+    // MARK: Saving
+
+    func testSavedThoughtsSurviveRelaunchAndClearingRemovesTheFile() {
+        let session = sessionWithThoughts()
+        session.keep(session.thoughts[0].id)
+        session.keep(session.thoughts[0].id)
+
+        let relaunched = SavedThoughts(file: file)
+        XCTAssertEqual(relaunched.items.map(\.text), ["Tomorrow", "Can I?"])
+        relaunched.clear(relaunched.items[0].id)
+        XCTAssertEqual(SavedThoughts(file: file).items.map(\.text), ["Can I?"])
+        relaunched.clear(relaunched.items[0].id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertTrue(SavedThoughts(file: file).items.isEmpty)
+    }
+
+    func testUnwritableStorageIsReported() {
+        let saved = SavedThoughts(file: URL(fileURLWithPath: "/dev/null/nowhere/saved.json"))
+        saved.add("still here")
+        XCTAssertFalse(saved.isStoredOnDevice)
+        XCTAssertEqual(saved.items.count, 1)
     }
 }

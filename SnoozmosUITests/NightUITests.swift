@@ -1,19 +1,24 @@
 import XCTest
 
-final class EntranceUITests: XCTestCase {
+final class NightUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
+    }
+
+    private func launch(_ arguments: String...) {
+        app.launchArguments = ["-freshStart"] + arguments
         app.launch()
     }
 
-    private var title: XCUIElement { app.descendants(matching: .any)["sleep"].firstMatch }
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
 
-    private func expectReadout(_ text: String, line: UInt = #line) {
-        let match = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        XCTAssertTrue(match.waitForExistence(timeout: 5), "Missing: \(text)", line: line)
+    private var word: XCUICoordinate {
+        element("sleep").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     }
 
     private func capture(_ name: String) {
@@ -45,26 +50,61 @@ final class EntranceUITests: XCTestCase {
         XCTAssertLessThan(pixels[0], 30)
     }
 
-    func testTapThenHoldThenCancel() {
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+    func testANightFromTitleToLastTrail() {
+        launch()
+        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
         sleep(4)
         capture("entrance")
         expectDarkTitleInLight(XCUIScreen.main.screenshot().image)
 
-        let word = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
+        // Pressing and sliding well away does nothing.
+        word.press(forDuration: 0.2, thenDragTo: element("sleep").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertFalse(element("Tomorrow").waitForExistence(timeout: 4))
+
         word.tap()
-        expectReadout("Debug 1 · tap, would enter")
+        for thought in ["Tomorrow", "Can I?", "Less time"] {
+            XCTAssertTrue(element(thought).waitForExistence(timeout: 8), "Missing: \(thought)")
+        }
+
+        let field = app.textFields["thought-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Call mum\n")
+        XCTAssertTrue(element("Call mum").waitForExistence(timeout: 3))
         sleep(2)
+        capture("thoughts")
 
+        element("Call mum").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Morning view · 1"].waitForExistence(timeout: 3), "Holding saves")
+        for thought in ["Tomorrow", "Can I?", "Less time"] { element(thought).tap() }
+        XCTAssertTrue(field.waitForNonExistence(withTimeout: 4))
+        sleep(4)
+        capture("countdown")
+    }
+
+    func testRest() {
+        launch("-journeyTime", "48")
+        sleep(4)
+        capture("rest")
+    }
+
+    func testBlackReturnsToTheTitle() {
+        launch("-journeyTime", "161")
+        let black = element("return")
+        XCTAssertTrue(black.waitForExistence(timeout: 15))
+        capture("black")
+        black.tap()
+        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
+        word.tap()
+        XCTAssertTrue(element("Tomorrow").waitForExistence(timeout: 8))
+    }
+
+    func testHoldTakesTheQuietPath() {
+        launch()
+        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
+        sleep(1)
         word.press(forDuration: 1.2)
-        expectReadout("Debug 2 · hold, would begin rescue")
-        capture("hold")
-        sleep(3)
-
-        let away = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
-        word.press(forDuration: 0.2, thenDragTo: away)
-        expectReadout("Debug 3 · cancelled")
-        sleep(3)
-        capture("after")
+        XCTAssertFalse(element("Tomorrow").waitForExistence(timeout: 6))
+        capture("rescue")
     }
 }

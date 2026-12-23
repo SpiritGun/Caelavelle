@@ -181,6 +181,7 @@
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				INFOPLIST_FILE = "Config/Snoozmos-Info.plist";
 				ENABLE_PREVIEWS = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
@@ -199,6 +200,7 @@
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				INFOPLIST_FILE = "Config/Snoozmos-Info.plist";
 				ENABLE_PREVIEWS = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
@@ -217,6 +219,7 @@
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				INFOPLIST_FILE = "Config/Snoozmos-Info.plist";
 				ENABLE_PREVIEWS = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";

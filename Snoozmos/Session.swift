@@ -1,14 +1,7 @@
 import Foundation
 import Observation
-import QuartzCore
 
-/// Smoothstep with clamped input. Every eased value in the journey uses this curve.
-func ease(_ x: Double) -> Double {
-    let x = min(1, max(0, x))
-    return x * x * (3 - 2 * x)
-}
-
-/// Monotonic elapsed time that stands still while the app is in the background.
+/// Monotonic elapsed time that can stand still while the app is in the background.
 struct Timeline {
     typealias Clock = () -> TimeInterval
 
@@ -38,78 +31,236 @@ struct Timeline {
 @MainActor
 @Observable
 final class Session {
-    enum Stage: Equatable { case entrance, entering, rescue }
-    enum Outcome: Equatable { case enter, rescue, cancelled }
+    enum Stage: Equatable {
+        case entrance, entering, thoughts, lastTrail, journey, dark, rescue, waking
 
-    static let holdThreshold: TimeInterval = 0.65
-    /// Phase 1 only. Later phases replace this with the passage and the rescue path.
-    static let temporaryReturnDelay: TimeInterval = 1.6
-
-    private(set) var stage = Stage.entrance
-    private(set) var lastOutcome: Outcome?
-    private(set) var outcomeCount = 0
-
-    @ObservationIgnored private var timeline: Timeline
-    @ObservationIgnored private var stageStartedAt: TimeInterval = 0
-    @ObservationIgnored private var pressStartedAt: TimeInterval?
-
-    init(clock: @escaping Timeline.Clock = CACurrentMediaTime) {
-        timeline = Timeline(clock: clock)
+        /// The two passive sequences. The screen must not lock while they play.
+        var isPassive: Bool { self == .lastTrail || self == .journey || self == .rescue }
     }
 
+    enum Submission: Equatable { case accepted, empty, full, unavailable }
+
+    nonisolated static let holdThreshold: TimeInterval = 0.65
+    nonisolated static let saveThreshold: TimeInterval = 0.68
+    nonisolated static let trailDuration: TimeInterval = 2.5
+    nonisolated static let farewellDuration: TimeInterval = 0.66
+
+    private(set) var stage = Stage.entrance
+    private(set) var thoughts: [Thought] = []
+    /// Thoughts that just left, kept a moment longer so their words can fade.
+    private(set) var farewells: [(thought: Thought, leftAt: TimeInterval)] = []
+    private(set) var savedLights: [Departure] = []
+    private(set) var pressedThought: Thought.ID?
+    @ObservationIgnored private(set) var trails: [Departure] = []
+
+    let saved: SavedThoughts
+    @ObservationIgnored var reduceMotion = false
+
+    @ObservationIgnored private var timeline: Timeline
+    @ObservationIgnored private var titlePressedAt: TimeInterval?
+    @ObservationIgnored private var thoughtPressedAt: TimeInterval = 0
+    @ObservationIgnored private var firstThoughtsShown = 0
+    @ObservationIgnored private var enteredAt: TimeInterval?
+    @ObservationIgnored private var journeyStartsAt: TimeInterval?
+    @ObservationIgnored private var rescuedAt: TimeInterval?
+    @ObservationIgnored private var wokeAt: TimeInterval?
+    /// How dark the hold had already made the sky when the rescue began.
+    @ObservationIgnored private(set) var rescueShade = 0.0
+
+    init(clock: @escaping Timeline.Clock, saved: SavedThoughts) {
+        timeline = Timeline(clock: clock)
+        self.saved = saved
+    }
+
+    // MARK: Time
+
     var elapsed: TimeInterval { timeline.elapsed }
+    /// Seconds since the tap that left the entrance.
+    var passage: TimeInterval? { enteredAt.map { elapsed - $0 } }
+    /// Seconds since the countdown began. Negative while the last trail falls.
+    var journeyTime: TimeInterval? { journeyStartsAt.map { elapsed - $0 } }
+    var rescueTime: TimeInterval? { rescuedAt.map { elapsed - $0 } }
+
+    /// 0 at the title, 1 once the viewer has arrived in the star field.
+    var depth: Double { passage.map { Passage.depth(at: $0, reduceMotion: reduceMotion) } ?? 0 }
+
+    /// 0 at black, 1 when the title has fully returned. Nil unless waking.
+    var wakeProgress: Double? {
+        wokeAt.map { ease((elapsed - $0) / Waking.duration(reduceMotion: reduceMotion)) }
+    }
+
+    /// Visibility of SLEEP and its light.
+    var titleFade: Double {
+        if let passage { return Passage.titleFade(at: passage, reduceMotion: reduceMotion) }
+        return wakeProgress.map { ease(($0 - 0.08) / 0.92) } ?? 1
+    }
+
+    /// Moves the night forward. Safe to call at any rate, and after any gap.
+    func advance() {
+        let now = elapsed
+        if stage == .entering || stage == .thoughts { advanceThoughts(now) }
+        if stage == .lastTrail, let journeyTime, journeyTime >= 0 { stage = .journey }
+        if stage == .journey, let journeyTime, journeyTime >= Journey.ends { stage = .dark }
+        if stage == .rescue, let rescueTime, rescueTime >= Rescue.ends { stage = .dark }
+        if stage == .waking, let wokeAt, now - wokeAt >= Waking.duration(reduceMotion: reduceMotion) {
+            self.wokeAt = nil
+            stage = .entrance
+        }
+        if !farewells.isEmpty { farewells.removeAll { now - $0.leftAt > Self.farewellDuration } }
+        trails.removeAll { now - $0.leftAt > Self.trailDuration * 1.3 }
+    }
+
+    private func advanceThoughts(_ now: TimeInterval) {
+        guard let enteredAt else { return }
+        while firstThoughtsShown < Thought.first.count {
+            let due = enteredAt + Passage.thoughtAppears(firstThoughtsShown, reduceMotion: reduceMotion)
+            guard now >= due else { break }
+            thoughts.append(Thought(id: UUID(), label: Thought.first[firstThoughtsShown],
+                                    slot: firstThoughtsShown, appearedAt: due, isCustom: false))
+            firstThoughtsShown += 1
+        }
+        if stage == .entering, now - enteredAt >= Passage.controlsAppear(reduceMotion: reduceMotion) {
+            stage = .thoughts
+        }
+        if let id = pressedThought, now - thoughtPressedAt >= Self.saveThreshold { keep(id) }
+    }
+
+    /// Before the descent the night waits for the viewer. Once it is under way it carries on,
+    /// so locking the phone never freezes the countdown or replays it hours later.
+    func suspend() {
+        cancelPresses()
+        if !stage.isPassive { timeline.pause() }
+    }
+
+    func resume() { timeline.resume() }
+
+    func cancelPresses() {
+        titlePressedAt = nil
+        pressedThought = nil
+    }
+
+    // MARK: Title
 
     // Press times are touch timestamps (seconds since boot), so a dropped frame
     // cannot turn a tap into a hold.
 
     func pressBegan(at time: TimeInterval) {
-        guard stage == .entrance, pressStartedAt == nil else { return }
-        pressStartedAt = time
+        guard stage == .entrance, titlePressedAt == nil else { return }
+        titlePressedAt = time
     }
 
     func pressEnded(at time: TimeInterval) {
-        guard let start = pressStartedAt else { return }
-        pressStartedAt = nil
-        time - start < Self.holdThreshold ? enter() : beginRescue()
-    }
-
-    func pressCancelled() {
-        guard pressStartedAt != nil else { return }
-        pressStartedAt = nil
-        record(.cancelled)
-    }
-
-    /// How strongly a press in progress is quieting the sky, from 0 to 1.
-    func pressure(at time: TimeInterval) -> Double {
-        pressStartedAt.map { ease((time - $0) / 0.95) } ?? 0
-    }
-
-    func enter() { leaveEntrance(for: .entering, outcome: .enter) }
-    func beginRescue() { leaveEntrance(for: .rescue, outcome: .rescue) }
-
-    func advance() {
-        if stage != .entrance, elapsed - stageStartedAt >= Self.temporaryReturnDelay {
-            stage = .entrance
+        guard let start = titlePressedAt else { return }
+        titlePressedAt = nil
+        if time - start < Self.holdThreshold {
+            enter()
+        } else {
+            beginRescue(shade: 0.68 * ease((time - start) / 0.95))
         }
     }
 
-    func suspend() {
-        pressCancelled()
-        timeline.pause()
+    func pressCancelled() { titlePressedAt = nil }
+
+    /// How strongly a press in progress is quieting the sky, from 0 to 1.
+    func pressure(at time: TimeInterval) -> Double {
+        titlePressedAt.map { ease((time - $0) / 0.95) } ?? 0
     }
 
-    func resume() { timeline.resume() }
-
-    private func leaveEntrance(for next: Stage, outcome: Outcome) {
+    func enter() {
         guard stage == .entrance else { return }
-        pressStartedAt = nil
-        stage = next
-        stageStartedAt = elapsed
-        record(outcome)
+        cancelPresses()
+        enteredAt = elapsed
+        stage = .entering
     }
 
-    private func record(_ outcome: Outcome) {
-        lastOutcome = outcome
-        outcomeCount += 1
+    func beginRescue(shade: Double = 0) {
+        guard stage == .entrance else { return }
+        cancelPresses()
+        rescueShade = shade
+        rescuedAt = elapsed
+        stage = .rescue
     }
+
+    // MARK: Thoughts
+
+    private var acceptsThoughts: Bool { stage == .entering || stage == .thoughts }
+
+    func submit(_ text: String) -> Submission {
+        guard stage == .thoughts else { return .unavailable }
+        let label = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Thought.limit))
+        guard !label.isEmpty else { return .empty }
+        let taken = Set(thoughts.map(\.slot))
+        guard let slot = ThoughtLayout.slots.indices.first(where: { !taken.contains($0) }) else { return .full }
+        thoughts.append(Thought(id: UUID(), label: label, slot: slot, appearedAt: elapsed, isCustom: true))
+        return .accepted
+    }
+
+    func thoughtPressBegan(_ id: Thought.ID) {
+        guard acceptsThoughts, pressedThought == nil, thoughts.contains(where: { $0.id == id }) else { return }
+        pressedThought = id
+        thoughtPressedAt = elapsed
+    }
+
+    /// Lifting the finger releases the thought, unless the hold already saved it.
+    func thoughtPressEnded(_ id: Thought.ID) {
+        guard pressedThought == id else { return }
+        if elapsed - thoughtPressedAt >= Self.saveThreshold { keep(id) } else { release(id) }
+    }
+
+    func thoughtPressCancelled(_ id: Thought.ID) {
+        if pressedThought == id { pressedThought = nil }
+    }
+
+    func release(_ id: Thought.ID) {
+        guard let thought = depart(id) else { return }
+        trails.append(Departure(thought, at: elapsed))
+        beginLastTrailIfEmpty()
+    }
+
+    func keep(_ id: Thought.ID) {
+        guard let thought = depart(id) else { return }
+        saved.add(thought.label)
+        savedLights.append(Departure(thought, at: elapsed))
+        beginLastTrailIfEmpty()
+    }
+
+    private func depart(_ id: Thought.ID) -> Thought? {
+        guard acceptsThoughts, let index = thoughts.firstIndex(where: { $0.id == id }) else { return nil }
+        if pressedThought == id { pressedThought = nil }
+        let thought = thoughts.remove(at: index)
+        farewells.append((thought, elapsed))
+        return thought
+    }
+
+    private func beginLastTrailIfEmpty() {
+        guard thoughts.isEmpty, firstThoughtsShown == Thought.first.count else { return }
+        journeyStartsAt = elapsed + Journey.lastTrail
+        stage = .lastTrail
+    }
+
+    // MARK: Return
+
+    func wake() {
+        guard stage == .dark else { return }
+        thoughts = []
+        farewells = []
+        savedLights = []
+        trails = []
+        firstThoughtsShown = 0
+        enteredAt = nil
+        journeyStartsAt = nil
+        rescuedAt = nil
+        wokeAt = elapsed
+        stage = .waking
+    }
+
+    #if DEBUG || QA
+    /// Starts inside the descent, for checking one moment without sitting through the rest.
+    func jump(toJourney time: TimeInterval) {
+        firstThoughtsShown = Thought.first.count
+        enteredAt = elapsed - 10
+        journeyStartsAt = elapsed - time
+        stage = .journey
+    }
+    #endif
 }

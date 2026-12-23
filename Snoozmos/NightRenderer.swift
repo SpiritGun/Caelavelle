@@ -2,41 +2,67 @@ import MetalKit
 import SwiftUI
 import UIKit
 
-/// Hosts the Metal entrance. Drawing and touches only: all decisions belong to `Session`.
-struct EntranceCanvas: UIViewRepresentable {
+/// Hosts the Metal sky. Drawing and touches only: all decisions belong to `Session`.
+struct NightCanvas: UIViewRepresentable {
     let session: Session
     let isPaused: Bool
+    let onTapSky: () -> Void
 
-    func makeUIView(context: Context) -> EntranceMetalView { EntranceMetalView(session: session) }
+    func makeUIView(context: Context) -> NightMetalView { NightMetalView(session: session) }
 
-    func updateUIView(_ view: EntranceMetalView, context: Context) { view.isPaused = isPaused }
+    func updateUIView(_ view: NightMetalView, context: Context) {
+        view.isPaused = isPaused
+        view.onTapSky = onTapSky
+    }
 }
 
-/// Matches `EntranceUniforms` in EntranceShaders.metal.
-private struct EntranceUniforms {
+/// Matches `NightUniforms` in NightShaders.metal.
+private struct NightUniforms {
     var resolution = SIMD2<Float>.zero
     var light = SIMD2<Float>.zero
     var viewport = SIMD2<Float>.zero
+    var camera = SIMD2<Float>.zero
     var time: Float = 0
+    var clock: Float = 0
     var fade: Float = 1
     var hold: Float = 0
+    var breath: Float = 0
+    var depth: Float = 0
+    var passage: Float = 0
+    var scale: Float = 1
+    var zoom: Float = 1
+    var blur: Float = 0
+    var dark: Float = 0
 }
 
-final class EntranceMetalView: MTKView, MTKViewDelegate {
+/// Matches `SegmentRange` in NightShaders.metal.
+private struct SegmentRange {
+    var first: UInt32
+    var count: UInt32
+}
+
+final class NightMetalView: MTKView, MTKViewDelegate {
+    var onTapSky: () -> Void = {}
+
     private let session: Session
     private let queue: MTLCommandQueue
-    private let lightPipeline: MTLRenderPipelineState
-    private let compositePipeline: MTLRenderPipelineState
+    private let pipelines: NightPipelines
+    private let starField = StarField()
+
     // Not "mask": UIView already has a property with that name.
     private var titleTexture: MTLTexture?
     private var lightTexture: MTLTexture?
+    private var numeralTexture: MTLTexture?
+    private var pictures: [Picture: MTLTexture] = [:]
+    private var cueSizes: [Picture: CGSize] = [:]
     private var preparedSize = CGSize.zero
 
     private var lastElapsed: TimeInterval?
     private var veil = 0.0
     private var camera = CGPoint.zero
     private var cameraTarget = CGPoint.zero
-    private var activeTouch: UITouch?
+    private var titleTouch: UITouch?
+    private var skyTouch: (touch: UITouch, start: CGPoint)?
 
     init(session: Session) {
         // Every device that runs iOS 17 has Metal, and the shaders ship compiled in the
@@ -45,39 +71,124 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
               let library = device.makeDefaultLibrary() else { fatalError("Metal is unavailable") }
         self.session = session
         self.queue = queue
-
-        func pipeline(_ fragment: String) -> MTLRenderPipelineState {
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(name: "entranceVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: fragment)
-            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-            do { return try device.makeRenderPipelineState(descriptor: descriptor) } catch {
-                fatalError("Entrance pipeline \(fragment): \(error)")
-            }
-        }
-        lightPipeline = pipeline("entranceLight")
-        compositePipeline = pipeline("entranceComposite")
+        pipelines = NightPipelines(device: device, library: library)
         super.init(frame: .zero, device: device)
 
         // Values are already sRGB-encoded: store them untouched and tag the layer as sRGB,
         // which is how a browser presents a WebGL canvas.
         colorPixelFormat = .bgra8Unorm
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         isOpaque = true
         preferredFramesPerSecond = 60
         isMultipleTouchEnabled = false
         delegate = self
+        prepareArtwork()
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    // MARK: Resources
+    // MARK: Artwork
+
+    /// Prepares everything the descent needs while the viewer is still at the entrance.
+    private func prepareArtwork() {
+        numeralTexture = makeNumerals()
+        for (picture, word) in [(Picture.inhale, "I N H A L E"), (.exhale, "E X H A L E")] {
+            let art = Lettering.cue(word)
+            cueSizes[picture] = CGSize(width: art.size.width / 2, height: art.size.height / 2)
+            pictures[picture] = art.makeTexture(device: device)
+        }
+        Task { [weak self] in
+            let dust = await Task.detached(priority: .utility) { Stardust() }.value
+            self?.bake(dust)
+        }
+    }
+
+    private func makeNumerals() -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type2DArray
+        descriptor.pixelFormat = .r16Float
+        descriptor.width = 192
+        descriptor.height = 192
+        descriptor.arrayLength = Numerals.segments.count
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+
+        let segments = Numerals.segments.flatMap { $0 }
+        guard let texture = device?.makeTexture(descriptor: descriptor),
+              let buffer = device?.makeBuffer(bytes: segments, length: MemoryLayout<SIMD4<Float>>.stride * segments.count),
+              let commands = queue.makeCommandBuffer() else { return nil }
+        var first = 0
+        for (digit, strokes) in Numerals.segments.enumerated() {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].slice = digit
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+            var range = SegmentRange(first: UInt32(first), count: UInt32(strokes.count))
+            encoder.setFragmentBytes(&range, length: MemoryLayout<SegmentRange>.stride, index: 0)
+            encoder.setFragmentBuffer(buffer, offset: 0, index: 1)
+            encoder.drawQuad(pipelines.numeralDistance)
+            encoder.endEncoding()
+            first += strokes.count
+        }
+        commands.commit()
+        return texture
+    }
+
+    private func bake(_ dust: Stardust) {
+        pictures[.cloudA] = bake(dust.clouds[0])
+        pictures[.cloudB] = bake(dust.clouds[1])
+        pictures[.quilt] = bake(dust.quilt)
+        pictures[.zed] = bake(dust.zed)
+
+        // The head rests on the pillow at (-119, -11) from the middle of the 700 by 390 picture.
+        let angle = Float(-0.28), reach = Float(36)
+        let eyelid = Sprite(center: [231, 184], axisX: [cos(angle) * reach, sin(angle) * reach],
+                            axisY: [-sin(angle) * reach, cos(angle) * reach], alpha: 1, color: .one)
+        pictures[.bed] = bake(dust.bed, finishing: (pipelines.eyelid, eyelid))
+    }
+
+    /// Draws a point cloud once into a transparent picture.
+    private func bake(_ layer: Stardust.Layer,
+                      finishing: (pipeline: MTLRenderPipelineState, sprite: Sprite)? = nil) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: Int(layer.size.width * layer.density),
+            height: Int(layer.size.height * layer.density), mipmapped: true)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        guard let texture = device?.makeTexture(descriptor: descriptor),
+              let commands = queue.makeCommandBuffer() else { return nil }
+
+        var uniforms = NightUniforms()
+        uniforms.viewport = [Float(layer.size.width), Float(layer.size.height)]
+        uniforms.scale = Float(layer.density)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setUniforms(&uniforms)
+        encoder.draw(layer.specks, with: pipelines.speck)
+        if let finishing { encoder.draw([finishing.sprite], with: finishing.pipeline) }
+        encoder.endEncoding()
+
+        if let blit = commands.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+        }
+        commands.commit()
+        return texture
+    }
 
     private func prepare(for size: CGSize) {
         guard size != preparedSize, let device else { return }
         preparedSize = size
-        titleTexture = Self.makeTitleTexture(for: size, device: device)
+        starField.populate(for: size)
+        titleTexture = Lettering.title(for: size).makeTexture(device: device)
 
         let scale = min(contentScaleFactor, 1.5)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -86,43 +197,6 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .private
         lightTexture = device.makeTexture(descriptor: descriptor)
-    }
-
-    /// The bold SLEEP silhouette. The prototype draws it at three quarters of the screen's
-    /// point size, and that low resolution is what softens the letter edges.
-    private static func makeTitleTexture(for size: CGSize, device: MTLDevice) -> MTLTexture? {
-        let width = max(1, Int(size.width * 0.75)), height = max(256, Int(size.height * 0.75))
-        let fontSize = min(CGFloat(width) * 0.216, CGFloat(height) * 0.38, 220)
-        let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
-        func advance(_ text: String) -> CGFloat {
-            NSAttributedString(string: text, attributes: [.font: font]).size().width
-        }
-
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.setFillColor(gray: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
-        UIGraphicsPushContext(context)
-        let tracking = fontSize * 0.09
-        var x = (CGFloat(width) - advance("SLEEP") - tracking * 4) / 2
-        // Canvas textBaseline "middle" puts the middle of the font's box on the given line.
-        let baseline = CGFloat(height) * 0.52 + (font.ascender + font.descender) / 2
-        for letter in "SLEEP".map(String.init) {
-            NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: UIColor.white])
-                .draw(at: CGPoint(x: x, y: baseline - font.ascender))
-            x += advance(letter) + tracking
-        }
-        UIGraphicsPopContext()
-
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
-        guard let data = context.data, let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
-                        withBytes: data, bytesPerRow: context.bytesPerRow)
-        return texture
     }
 
     // MARK: Frame
@@ -137,40 +211,95 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
         var uniforms = makeUniforms(for: size)
 
         guard let titleTexture, let lightTexture, let commands = queue.makeCommandBuffer(),
-              let screen = currentRenderPassDescriptor, let drawable = currentDrawable else { return }
-        let offscreen = MTLRenderPassDescriptor()
-        offscreen.colorAttachments[0].texture = lightTexture
-        offscreen.colorAttachments[0].loadAction = .dontCare
-        offscreen.colorAttachments[0].storeAction = .store
+              let screenPass = currentRenderPassDescriptor, let drawable = currentDrawable else { return }
 
-        for (pass, pipeline, source) in [(offscreen, lightPipeline, titleTexture),
-                                           (screen, compositePipeline, lightTexture)] {
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-            encoder.setRenderPipelineState(pipeline)
-            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<EntranceUniforms>.stride, index: 0)
-            encoder.setFragmentTexture(source, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        let journeyTime = session.journeyTime
+        let isBlack = session.stage == .dark
+        let isCovered = isBlack || (session.rescueTime ?? 0) >= Rescue.titleGone || (journeyTime ?? 0) >= Journey.fieldGone
+        let titleVisible = !isCovered && uniforms.fade > 0.006
+        let spaceVisible = !isCovered && uniforms.fade < 1
+
+        // The light is the expensive part, so it stops as soon as the title has gone.
+        if titleVisible {
+            let lightPass = MTLRenderPassDescriptor()
+            lightPass.colorAttachments[0].texture = lightTexture
+            lightPass.colorAttachments[0].loadAction = .dontCare
+            lightPass.colorAttachments[0].storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: lightPass) else { return }
+            encoder.setUniforms(&uniforms)
+            encoder.setFragmentTexture(titleTexture, index: 0)
+            encoder.drawQuad(pipelines.light)
             encoder.endEncoding()
         }
+
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: screenPass) else { return }
+        encoder.setUniforms(&uniforms)
+        if spaceVisible {
+            encoder.drawQuad(pipelines.space)
+            encoder.draw(starField.sprites, with: pipelines.pipeline(for: .dot))
+        }
+        if titleVisible {
+            encoder.setFragmentTexture(lightTexture, index: 0)
+            encoder.drawQuad(pipelines.composite)
+        }
+        if session.passage != nil, !isCovered {
+            if !session.reduceMotion { encoder.drawQuad(pipelines.motes, instances: 12) }
+            encoder.drawQuad(pipelines.dust, instances: 260)
+        }
+        if !isBlack { paint(size: size, journeyTime: journeyTime, with: encoder) }
+        encoder.drawQuad(pipelines.finish)
+        encoder.endEncoding()
         commands.present(drawable)
         commands.commit()
     }
 
-    private func makeUniforms(for size: CGSize) -> EntranceUniforms {
-        let t = EntranceClock.frozenTime ?? session.elapsed
+    private func paint(size: CGSize, journeyTime: TimeInterval?, with encoder: MTLRenderCommandEncoder) {
+        let scene = NightScene(size: size, reduceMotion: session.reduceMotion, cueSizes: cueSizes)
+        let now = session.elapsed
+        var strokes: [Brushstroke] = []
+        for trail in session.trails {
+            let star = ThoughtLayout.star(of: trail, in: size, reduceMotion: session.reduceMotion)
+            strokes += scene.trail(from: star, age: now - trail.leftAt)
+        }
+        if let rescueTime = session.rescueTime {
+            strokes += scene.rescue(at: rescueTime, shade: session.rescueShade)
+        } else if let journeyTime {
+            strokes += scene.journey(at: journeyTime)
+        }
+        for stroke in strokes {
+            switch stroke.ink {
+            case .picture(let picture):
+                // Stardust may still be settling if the viewer arrives within moments of launch.
+                guard let texture = pictures[picture] else { continue }
+                encoder.setFragmentTexture(texture, index: 0)
+            case .numeral:
+                guard let numeralTexture else { continue }
+                encoder.setFragmentTexture(numeralTexture, index: 0)
+            default:
+                break
+            }
+            encoder.draw(stroke.sprites, with: pipelines.pipeline(for: stroke.ink))
+        }
+    }
+
+    private func makeUniforms(for size: CGSize) -> NightUniforms {
+        let t = LaunchOptions.entranceTime ?? session.elapsed
         let delta = min(0.1, max(0, t - (lastElapsed ?? t)))
         lastElapsed = t
 
-        let target = session.stage == .rescue ? 1 : session.pressure(at: CACurrentMediaTime())
-        // Follow a growing press exactly, then let the light return softly.
-        veil = target >= veil ? target : max(target, veil * exp(-delta / 0.45))
+        // Follow a growing press exactly, then let the light return softly. The rescue
+        // carries on from the same darkness itself.
+        let pressure = session.pressure(at: CACurrentMediaTime())
+        veil = pressure >= veil ? pressure : max(pressure, veil * exp(-delta / 0.45))
+        if session.stage == .rescue { veil = 0 }
 
         // The prototype eases the camera by 3.5% per frame at 60 fps.
+        if session.stage == .waking { cameraTarget = .zero }
         let follow = CGFloat(1 - pow(1 - 0.035, delta * 60))
         camera.x += (cameraTarget.x - camera.x) * follow
         camera.y += (cameraTarget.y - camera.y) * follow
 
-        var uniforms = EntranceUniforms()
+        var uniforms = NightUniforms()
         uniforms.resolution = [Float(lightTexture?.width ?? 1), Float(lightTexture?.height ?? 1)]
         uniforms.viewport = [Float(size.width), Float(size.height)]
         let leanX = Double(camera.x / size.width) * 0.85
@@ -178,8 +307,28 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
         let lightX = 0.5 + sin(t * 0.38) * 0.14 - leanX
         let lightY = 0.52 + cos(t * 0.28) * 0.07 + leanY
         uniforms.light = [Float(lightX), Float(lightY)]
+        uniforms.camera = [Float(camera.x), Float(camera.y)]
         uniforms.time = Float(t.truncatingRemainder(dividingBy: 1))
+        uniforms.clock = Float(t)
+        uniforms.scale = Float(contentScaleFactor)
         uniforms.hold = Float(0.68 * veil)
+
+        let breath = 0.5 - 0.5 * cos(t / 10 * 2 * Double.pi)
+        let depth = session.depth
+        uniforms.breath = Float(breath)
+        uniforms.depth = Float(depth)
+        uniforms.fade = Float(session.titleFade)
+        uniforms.passage = Float(session.passage ?? 0)
+        if let progress = session.wakeProgress {
+            uniforms.dark = Float(1 - ease(progress / 0.86))
+            if !session.reduceMotion {
+                uniforms.zoom = Float(1 + 0.22 * (1 - progress))
+                uniforms.blur = Float(11 * (1 - progress) * (1 - progress))
+            }
+        }
+        if session.stage == .dark { uniforms.dark = 1 }
+
+        starField.advance(by: delta * (1 - 0.96 * veil), depth: depth, breath: breath, camera: camera)
         return uniforms
     }
 
@@ -193,41 +342,202 @@ final class EntranceMetalView: MTKView, MTKViewDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard activeTouch == nil, let touch = touches.first,
-              titleZone.contains(touch.location(in: self)) else { return }
-        activeTouch = touch
-        session.pressBegan(at: touch.timestamp)
+        window?.endEditing(true)
+        guard session.stage == .entrance, titleTouch == nil, let touch = touches.first else { return }
+        let point = touch.location(in: self)
+        if titleZone.contains(point) {
+            titleTouch = touch
+            session.pressBegan(at: touch.timestamp)
+        } else {
+            skyTouch = (touch, point)
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first else { return }
         let point = touch.location(in: self)
         // The light leans away from a moving finger, as it does from the pointer.
-        cameraTarget = CGPoint(x: (point.x / bounds.width - 0.5) * 44, y: (point.y / bounds.height - 0.5) * 28)
-        if touch === activeTouch, !titleZone.insetBy(dx: -24, dy: -24).contains(point) {
-            activeTouch = nil
+        if !session.reduceMotion {
+            cameraTarget = CGPoint(x: (point.x / bounds.width - 0.5) * 44, y: (point.y / bounds.height - 0.5) * 28)
+        }
+        if touch === titleTouch, !titleZone.insetBy(dx: -24, dy: -24).contains(point) {
+            titleTouch = nil
             session.pressCancelled()
+        }
+        if let skyTouch, touch === skyTouch.touch, hypot(point.x - skyTouch.start.x, point.y - skyTouch.start.y) > 22 {
+            self.skyTouch = nil
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = activeTouch, touches.contains(touch) else { return }
-        activeTouch = nil
-        session.pressEnded(at: touch.timestamp)
+        if let touch = titleTouch, touches.contains(touch) {
+            titleTouch = nil
+            session.pressEnded(at: touch.timestamp)
+        }
+        if let touch = skyTouch?.touch, touches.contains(touch) {
+            skyTouch = nil
+            if session.stage == .entrance { onTapSky() }
+        }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = activeTouch, touches.contains(touch) else { return }
-        activeTouch = nil
+        titleTouch = nil
+        skyTouch = nil
         session.pressCancelled()
     }
 }
 
-/// Lets parity captures hold the entrance at an exact time: launch with `-entranceTime 5`.
-enum EntranceClock {
-    #if DEBUG || QA
-    static let frozenTime = UserDefaults.standard.string(forKey: "entranceTime").flatMap(Double.init)
-    #else
-    static let frozenTime: Double? = nil
-    #endif
+// MARK: - Pipelines
+
+private final class NightPipelines {
+    let light, space, composite, motes, dust, finish: MTLRenderPipelineState
+    let speck, eyelid, numeralDistance: MTLRenderPipelineState
+    private let inks: [Ink: MTLRenderPipelineState]
+    private let lettering, picture: MTLRenderPipelineState
+
+    private enum Blend { case none, over, add }
+
+    init(device: MTLDevice, library: MTLLibrary) {
+        func make(_ fragment: String, vertex: String = "spriteVertex", blend: Blend = .over,
+                  format: MTLPixelFormat = .bgra8Unorm) -> MTLRenderPipelineState {
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: vertex)
+            descriptor.fragmentFunction = library.makeFunction(name: fragment)
+            if let target = descriptor.colorAttachments[0] {
+                target.pixelFormat = format
+                // Every layer outputs premultiplied color.
+                target.isBlendingEnabled = blend != .none
+                target.sourceRGBBlendFactor = .one
+                target.sourceAlphaBlendFactor = .one
+                target.destinationRGBBlendFactor = blend == .add ? .one : .oneMinusSourceAlpha
+                target.destinationAlphaBlendFactor = blend == .add ? .one : .oneMinusSourceAlpha
+            }
+            do { return try device.makeRenderPipelineState(descriptor: descriptor) } catch {
+                fatalError("Pipeline \(fragment): \(error)")
+            }
+        }
+
+        light = make("entranceLight", vertex: "entranceVertex", blend: .none)
+        space = make("entranceSpace", vertex: "entranceVertex")
+        composite = make("entranceComposite", vertex: "entranceVertex")
+        finish = make("entranceFinish", vertex: "entranceVertex")
+        motes = make("moteFragment", vertex: "moteVertex")
+        dust = make("dotFragment", vertex: "dustVertex")
+        eyelid = make("eyelidFragment")
+        numeralDistance = make("numeralDistance", vertex: "entranceVertex", blend: .none, format: .r16Float)
+        picture = make("pictureFragment")
+        lettering = make("letteringFragment")
+        let speck = make("speckFragment")
+        self.speck = speck
+        inks = [
+            .fill: make("fillFragment"), .speck: speck, .dot: make("dotFragment"), .glow: make("glowFragment"),
+            .brightDot: make("dotFragment", blend: .add), .brightGlow: make("glowFragment", blend: .add),
+            .numeral: make("numeralFragment")
+        ]
+    }
+
+    func pipeline(for ink: Ink) -> MTLRenderPipelineState {
+        switch ink {
+        case .picture(.inhale), .picture(.exhale): lettering
+        case .picture: picture
+        default: inks[ink] ?? speck
+        }
+    }
+}
+
+private extension MTLRenderCommandEncoder {
+    func setUniforms(_ uniforms: inout NightUniforms) {
+        setVertexBytes(&uniforms, length: MemoryLayout<NightUniforms>.stride, index: 0)
+        setFragmentBytes(&uniforms, length: MemoryLayout<NightUniforms>.stride, index: 0)
+    }
+
+    func drawQuad(_ pipeline: MTLRenderPipelineState, instances: Int = 1) {
+        setRenderPipelineState(pipeline)
+        drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances)
+    }
+
+    func draw(_ sprites: [Sprite], with pipeline: MTLRenderPipelineState) {
+        guard !sprites.isEmpty else { return }
+        let length = MemoryLayout<Sprite>.stride * sprites.count
+        if length <= 4096 {
+            setVertexBytes(sprites, length: length, index: 1)
+        } else {
+            guard let buffer = device.makeBuffer(bytes: sprites, length: length) else { return }
+            setVertexBuffer(buffer, offset: 0, index: 1)
+        }
+        drawQuad(pipeline, instances: sprites.count)
+    }
+}
+
+// MARK: - Lettering
+
+/// White text on black, ready to become a coverage texture.
+private struct Lettering {
+    let size: CGSize
+    private let context: CGContext
+
+    private init?(width: Int, height: Int) {
+        guard let context = CGContext(data: nil, width: max(1, width), height: max(1, height), bitsPerComponent: 8,
+                                      bytesPerRow: max(1, width), space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        self.context = context
+        size = CGSize(width: width, height: height)
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(origin: .zero, size: size))
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+    }
+
+    private static func canvas(width: Int, height: Int) -> Lettering {
+        guard let lettering = Lettering(width: width, height: height) else {
+            fatalError("Could not create a \(width) by \(height) bitmap")
+        }
+        return lettering
+    }
+
+    private static func advance(_ text: String, _ font: UIFont) -> CGFloat {
+        NSAttributedString(string: text, attributes: [.font: font]).size().width
+    }
+
+    /// Draws text with its middle on a line, as canvas textBaseline "middle" does.
+    private func draw(_ text: String, font: UIFont, x: CGFloat, middle: CGFloat) {
+        UIGraphicsPushContext(context)
+        let baseline = middle + (font.ascender + font.descender) / 2
+        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.white])
+            .draw(at: CGPoint(x: x, y: baseline - font.ascender))
+        UIGraphicsPopContext()
+    }
+
+    /// The bold SLEEP silhouette. The prototype draws it at three quarters of the screen's
+    /// point size, and that low resolution is what softens the letter edges.
+    static func title(for screen: CGSize) -> Lettering {
+        let art = canvas(width: Int(screen.width * 0.75), height: max(256, Int(screen.height * 0.75)))
+        let fontSize = min(art.size.width * 0.216, art.size.height * 0.38, 220)
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+        let tracking = fontSize * 0.09
+        var x = (art.size.width - advance("SLEEP", font) - tracking * 4) / 2
+        for letter in "SLEEP".map({ String($0) }) {
+            art.draw(letter, font: font, x: x, middle: art.size.height * 0.52)
+            x += advance(letter, font) + tracking
+        }
+        return art
+    }
+
+    /// A breathing cue, prepared at twice the prototype's size so it stays soft but clear up close.
+    static func cue(_ text: String) -> Lettering {
+        let font = UIFont.monospacedSystemFont(ofSize: 156, weight: .light)
+        let width = advance(text, font)
+        let art = canvas(width: Int(width.rounded(.up)) + 96, height: 296)
+        art.draw(text, font: font, x: (art.size.width - width) / 2, middle: 148)
+        return art
+    }
+
+    func makeTexture(device: MTLDevice?) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm, width: context.width, height: context.height, mipmapped: false)
+        guard let data = context.data, let texture = device?.makeTexture(descriptor: descriptor) else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, context.width, context.height), mipmapLevel: 0,
+                        withBytes: data, bytesPerRow: context.bytesPerRow)
+        return texture
+    }
 }
