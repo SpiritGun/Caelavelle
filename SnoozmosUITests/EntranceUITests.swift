@@ -23,8 +23,8 @@ final class EntranceUITests: XCTestCase {
         add(shot)
     }
 
-    /// Catches a shader that fails to compile at run time: the word must glow and the sky stay dark.
-    private func expectLitTitleInDarkness(_ image: UIImage) {
+    /// Catches a shader that fails to compile at run time: the word must be a dark silhouette in a lit haze.
+    private func expectDarkTitleInLight(_ image: UIImage) {
         let width = 100, height = 200
         var pixels = [UInt8](repeating: 0, count: width * height)
         guard let source = image.cgImage,
@@ -34,21 +34,22 @@ final class EntranceUITests: XCTestCase {
             return XCTFail("No readable screenshot")
         }
         context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let title = pixels[(width * 80)..<(width * 104)]
-        let sky = pixels[(width * 20)..<(width * 70)]
-        let litShare = Double(title.filter { $0 > 90 }.count) / Double(title.count)
-        let skyMean = sky.reduce(0) { $0 + Double($1) } / Double(sky.count)
-        print("PIXELS lit title share \(litShare), sky mean \(skyMean), title peak \(title.max() ?? 0)")
-        XCTAssertGreaterThan(litShare, 0.04)
-        XCTAssertLessThan(litShare, 0.6, "Title area is a solid block")
-        XCTAssertLessThan(skyMean, 20)
+        // Rows spanning the letters, away from the screen edges.
+        let title = pixels[(width * 96)..<(width * 108)]
+        let darkShare = Double(title.filter { $0 < 70 }.count) / Double(title.count)
+        let brightest = pixels.max() ?? 0
+        print("PIXELS dark title share \(darkShare), brightest \(brightest), corner \(pixels[0])")
+        XCTAssertGreaterThan(darkShare, 0.15)
+        XCTAssertLessThan(darkShare, 0.75)
+        XCTAssertGreaterThan(brightest, 170)
+        XCTAssertLessThan(pixels[0], 30)
     }
 
     func testTapThenHoldThenCancel() {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         sleep(4)
         capture("entrance")
-        expectLitTitleInDarkness(XCUIScreen.main.screenshot().image)
+        expectDarkTitleInLight(XCUIScreen.main.screenshot().image)
 
         let word = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
         word.tap()

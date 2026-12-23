@@ -1,23 +1,11 @@
-import SpriteKit
 import SwiftUI
 
 struct EntranceView: View {
-    @State private var session: Session
-    @State private var scene: EntranceScene
+    @State private var session = Session()
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init() {
-        let session = Session()
-        _session = State(initialValue: session)
-        _scene = State(initialValue: EntranceScene(session: session))
-    }
 
     var body: some View {
-        SpriteView(scene: scene,
-                   isPaused: scenePhase == .background,
-                   preferredFramesPerSecond: 60,
-                   options: [.ignoresSiblingOrder])
+        EntranceCanvas(session: session, isPaused: scenePhase == .background)
             .ignoresSafeArea()
             .background(Color.black.ignoresSafeArea())
             .accessibilityElement()
@@ -27,9 +15,10 @@ struct EntranceView: View {
             .accessibilityAction { session.enter() }
             .accessibilityAction(named: "3 AM Rescue") { session.beginRescue() }
             #if DEBUG || QA
-            .overlay(alignment: .bottom) { GestureReadout(session: session) }
+            .overlay(alignment: .bottom) {
+                if EntranceClock.frozenTime == nil { GestureReadout(session: session) }
+            }
             #endif
-            .onChange(of: reduceMotion, initial: true) { _, value in scene.reduceMotion = value }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { session.resume() } else { session.suspend() }
             }

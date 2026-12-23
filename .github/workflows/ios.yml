@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: read # the captures job alone may write
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Metal toolchain
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Boot a simulator
         run: |
           xcodebuild -version
@@ -43,6 +45,24 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project Snoozmos.xcodeproj -scheme Snoozmos \
             -destination "id=$UDID" -derivedDataPath build/dd | tee build.log | grep -E "error:|warning:|TEST BUILD" 
+      - name: Capture app and prototype at the same instants
+        run: |
+          mkdir -p parity
+          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Snoozmos.app
+          for t in 0 2 5 10; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.xordia.snoozmos -entranceTime $t
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "parity/ios-$t.png"
+          done
+          xcrun simctl terminate "$UDID" com.xordia.snoozmos || true
+          PIXELS="$(sips -g pixelWidth -g pixelHeight parity/ios-0.png | awk '/pixel/ {print $2}' | xargs)"
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install webkit
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node Tools/capture-prototype.js parity $PIXELS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ matrix.size }}
+          path: parity
       - name: Test and record
         run: |
           set -o pipefail
@@ -63,11 +83,33 @@ jobs:
           path: out
           if-no-files-found: ignore
 
+  # Artifacts need a sign-in to download, so the parity images also go to their own branch.
+  captures:
+    needs: simulator
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parity-*
+      - name: Replace the captures branch
+        run: |
+          git init -q -b captures
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add parity-*
+          git commit -qm "Parity captures for $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" captures
+
   release:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Metal toolchain
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Unsigned device build
         run: |
           set -o pipefail
