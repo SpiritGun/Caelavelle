@@ -4,8 +4,7 @@ build/
 DerivedData/
 *.xcresult
 
-# This repository is public and distribution rights for the recordings are not
-# yet confirmed. Keep the masters, and the HTML that embeds them, local only.
+# The app's copies of the recordings are in Snoozmos/Music. The original masters, and the
+# HTML that embeds them, stay local.
 Audio/
 Reference/sleep-journey.html
-Snoozmos/Music/
