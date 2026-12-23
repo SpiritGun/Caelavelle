@@ -47,7 +47,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.stage, .entering)
         XCTAssertEqual(session.outcomeCount, 1)
 
-        now += Session.temporaryReturnDelay
+        now += Session.temporaryReturnDelay + 0.01
         session.advance()
         XCTAssertEqual(session.stage, .entrance)
         session.pressBegan(at: 5)

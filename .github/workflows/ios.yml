@@ -51,7 +51,7 @@ jobs:
           STATUS=0
           xcodebuild test-without-building -project Snoozmos.xcodeproj -scheme Snoozmos \
             -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath out/tests.xcresult \
-            -parallel-testing-enabled NO | tee test.log | grep -E "error:|Test Case|Executed|TEST" || STATUS=$?
+            -parallel-testing-enabled NO | tee test.log | grep -E "error:|Test Case|Executed|TEST|PIXELS" || STATUS=$?
           kill -INT $REC; wait $REC || true
           xcrun xcresulttool export attachments --path out/tests.xcresult --output-path out/shots || true
           rm -rf out/tests.xcresult
