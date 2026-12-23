@@ -1,12 +1,11 @@
 name: iOS
 
+# Manual only: builds and TestFlight uploads happen on the owner's Mac.
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
 
 permissions:
-  contents: read # the captures job alone may write
+  contents: read
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -82,26 +81,6 @@ jobs:
           name: ${{ matrix.size }}
           path: out
           if-no-files-found: ignore
-
-  # Artifacts need a sign-in to download, so the parity images also go to their own branch.
-  captures:
-    needs: simulator
-    if: always()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: parity-*
-      - name: Replace the captures branch
-        run: |
-          git init -q -b captures
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add parity-*
-          git commit -qm "Parity captures for $GITHUB_SHA"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" captures
 
   release:
     runs-on: macos-latest

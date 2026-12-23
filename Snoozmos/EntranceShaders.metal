@@ -20,7 +20,10 @@ struct Fragment {
 
 vertex Fragment entranceVertex(uint id [[vertex_id]]) {
     float2 corner = float2(id & 1, id >> 1);
-    return { float4(corner * 2.0 - 1.0, 0.0, 1.0), corner };
+    Fragment out;
+    out.position = float4(corner * 2.0 - 1.0, 0.0, 1.0);
+    out.uv = corner;
+    return out;
 }
 
 constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
@@ -46,7 +49,7 @@ fragment float4 entranceLight(Fragment in [[stage_in]],
 
     for (int i = 0; i < 64; i++) {
         sampleUV -= delta;
-        float2 clamped = clamp(sampleUV, 0.0, 1.0);
+        float2 clamped = saturate(sampleUV);
         float sourceGlow = exp(-length((clamped - u.light) * aspect) * 2.9);
         rays += (1.0 - occlusion(mask, clamped) * 0.92) * sourceGlow * illumination * 0.029;
         illumination *= 0.972;
@@ -72,11 +75,11 @@ fragment float4 entranceComposite(Fragment in [[stage_in]],
                                   constant EntranceUniforms &u [[buffer(0)]],
                                   texture2d<float> light [[texture(0)]]) {
     float2 fromTop = float2(in.uv.x, 1.0 - in.uv.y);
-    float3 color = min(light.sample(linearClamp, fromTop).rgb * 1.85, 1.0);
+    float3 color = saturate(light.sample(linearClamp, fromTop).rgb * 1.85);
     color *= 1.0 - u.hold;
 
     float row = fmod(fromTop.y * u.viewport.y, 4.0);
-    color *= 1.0 - 0.45 * 0.22 * clamp(row - 2.0, 0.0, 1.0);
+    color *= 1.0 - 0.45 * 0.22 * saturate(row - 2.0);
 
     float edge = length((in.uv - 0.5) * M_SQRT2_F);
     float shade = edge < 0.85

@@ -17,6 +17,8 @@ const html = fs.readFileSync(path.join(__dirname, '../Reference/journey-readable
       // Drive the prototype's own render loop from a clock we control.
       await page.addInitScript(() => {
         window.__now = 0;
+        // Browsers report an idle pointer at 0,0, which would lean the light to one side.
+        window.addEventListener('pointermove', event => event.stopImmediatePropagation(), true);
         performance.now = () => window.__now;
         const real = window.requestAnimationFrame.bind(window);
         window.requestAnimationFrame = callback => real(() => callback(window.__now));
