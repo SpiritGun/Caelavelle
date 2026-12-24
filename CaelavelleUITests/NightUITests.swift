@@ -83,13 +83,13 @@ final class NightUITests: XCTestCase {
     }
 
     func testRest() {
-        launch("-journeyTime", "80")
+        launch("-journeyTime", "95")
         sleep(4)
         capture("rest")
     }
 
     func testTwoBreathsLeadToBlackAndBackToTheTitle() {
-        launch("-journeyTime", "126")
+        launch("-journeyTime", "141")
         let exhale = element("exhale")
         XCTAssertTrue(exhale.waitForExistence(timeout: 10))
         capture("farewell")

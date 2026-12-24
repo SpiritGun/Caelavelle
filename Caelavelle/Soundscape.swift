@@ -22,6 +22,8 @@ final class Soundscape {
     }
 
     static let journeyMinutes = 30.0
+    /// Quiet from the first night. The Sounds room changes it, and the choice is remembered.
+    static let defaultVolume = 0.25
 
     /// What plays now, or is about to.
     private(set) var current: (sound: Sound, purpose: Purpose)?
@@ -41,7 +43,6 @@ final class Soundscape {
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var isInterrupted = false
     @ObservationIgnored private var isListening = false
-    @ObservationIgnored private var returnsToLanding = false
     @ObservationIgnored private var master = 0.0
     @ObservationIgnored private var lastTick = 0.0
     @ObservationIgnored private var clock: Timer?
@@ -50,7 +51,7 @@ final class Soundscape {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
-        volume = min(1, max(0, defaults.object(forKey: "soundVolume") as? Double ?? 0.65))
+        volume = min(1, max(0, defaults.object(forKey: "soundVolume") as? Double ?? Self.defaultVolume))
         journeySound = defaults.string(forKey: "journeySound").flatMap(Sound.with) ?? .defaultJourney
         master = volume
         observeSystem()
@@ -110,12 +111,6 @@ final class Soundscape {
     func enteredBackground() {
         guard let current, !current.purpose.playsInBackground else { return }
         stop(over: 0.4)
-        returnsToLanding = true
-    }
-
-    func enteredForeground() {
-        if returnsToLanding, current == nil { playLanding() }
-        returnsToLanding = false
     }
 
     /// The microphone hears better, and mistakes less, when the music leans back.

@@ -72,21 +72,36 @@ enum Formation {
 /// The descent into rest, measured from the moment the last trail has faded.
 enum Journey {
     static let lastTrail: TimeInterval = 2.7
-    static let countdownEnds: TimeInterval = 30
-    static let fieldGone: TimeInterval = 39
-    static let wordsBegin: TimeInterval = 34
-    static let arrival: TimeInterval = 70
+    /// Each number comes closer for four seconds, then leaves half a second of quiet.
+    static let numeralTravels: TimeInterval = 4
+    static let numeralPause: TimeInterval = 0.5
+    static let countdownEnds = 10 * (numeralTravels + numeralPause)
+    static let fieldGone = countdownEnds + 9
+    static let wordsBegin = countdownEnds + 4
+    static let arrival = wordsBegin + 36
     static let ready = arrival + Formation.total
 
+    /// The number on its way, or nil in the pauses and outside the countdown.
     static func numeral(at t: TimeInterval) -> (value: Int, progress: Double)? {
         guard t >= 0, t < countdownEnds else { return nil }
-        let pass = (t / 3).rounded(.down)
-        return (10 - Int(pass), t / 3 - pass)
+        let pass = (t / (numeralTravels + numeralPause)).rounded(.down)
+        let progress = (t - pass * (numeralTravels + numeralPause)) / numeralTravels
+        return progress < 1 ? (10 - Int(pass), progress) : nil
+    }
+
+    /// Size of a number, as a share of the screen. It approaches at the speed of the phrases, which
+    /// cross their whole distance in `Affirmation.flight` seconds, and is gone before it gets too close.
+    static func numeralScale(at progress: Double) -> Double {
+        let start = 0.18
+        return 0.24 * start / (start - progress * numeralTravels / Affirmation.flight)
     }
 }
 
 /// Three phrases made of one constellation, measured from its first light.
 enum Affirmation {
+    /// How long the stars take to reach the viewer. The same number is in `phraseStar` in NightShaders.metal.
+    static let flight: TimeInterval = 34.5
+
     /// Which phrases are visible, and how far the stars have moved from one to the other.
     static func phase(at t: TimeInterval) -> (from: Int, to: Int, morph: Double) {
         if t < 5.8 { return (0, 0, 0) }

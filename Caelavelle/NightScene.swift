@@ -130,13 +130,16 @@ struct NightScene {
         guard t >= 0 else { return [] }
         if let numeral = Journey.numeral(at: t) {
             let p = numeral.progress
-            let scale = reduceMotion ? 0.27 : 0.11 / pow(1 - 0.98 * p, 1.06)
-            let alpha = 0.92 * ease(p / 0.2) * (1 - ease((p - 0.91) / 0.09))
+            let scale = reduceMotion ? 0.27 : Journey.numeralScale(at: p)
+            let alpha = 0.92 * ease(p / 0.2) * (1 - ease((p - 0.8) / 0.2))
             return [number(numeral.value, scale: scale, alpha: alpha, progress: p)]
         }
 
-        var strokes = [Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0), alpha: ease((t - 30) / 9))])]
-        strokes += afterglow(at: t - 30)
+        guard t >= Journey.countdownEnds else { return [] }
+
+        let after = t - Journey.countdownEnds
+        var strokes = [Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0), alpha: ease(after / 9))])]
+        strokes += afterglow(at: after)
         if t >= Journey.wordsBegin { strokes += deepSky(at: t, presence: 1 - visibility.ringRelease) }
         if t >= Journey.wordsBegin, t < Journey.arrival { strokes += affirmation(at: t - Journey.wordsBegin) }
         strokes += dream(at: t, arrival: Journey.arrival, visibility: visibility, isRescue: false)
@@ -174,9 +177,9 @@ struct NightScene {
 
     /// Blue haze and stars that the viewer keeps falling through.
     private func deepSky(at t: TimeInterval, presence: Double) -> [Brushstroke] {
-        let presence = ease((t - 34) / 3) * presence
+        let presence = ease((t - Journey.wordsBegin) / 3) * presence
         guard presence > 0 else { return [] }
-        let travel = reduceMotion ? 0 : ease((t - 34) / (Journey.ready - 34)) * 0.67
+        let travel = reduceMotion ? 0 : ease((t - Journey.wordsBegin) / (Journey.ready - Journey.wordsBegin)) * 0.67
         let arrival = ease((t - Journey.arrival) / Formation.ring)
         var haze = [Sprite.glow(x: width / 2, y: height / 2, radius: short * 0.9, alpha: presence * 0.43, color: rgb(0x273554))]
         if arrival < 1 {

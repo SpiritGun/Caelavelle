@@ -7,6 +7,8 @@
 > - The microphone is asked for once, on the first tap of SLEEP, never in 3 AM Rescue. It listens only while the night waits for an exhale, and measures loudness only. Nothing is recorded, stored or sent. A tap anywhere always works.
 > - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
 > - Music: `Caelavelle/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
+> - Countdown: each number approaches for 4 seconds at the speed of the phrases, then half a second of quiet. 45 seconds in all, so later times in this file are 15 seconds later in the app.
+> - Sound: Veil of Night starts by itself at the title. The app's own volume begins at 25% and remembers changes made in the Sounds room.
 > - One scheme, one build, no external packages, no web view.
 
 Record the build, simulator or device, OS, pass/fail and remaining gaps. Use a debug-only clock to sample each boundary, plus at least one real-time run. Never label a simulation as a physical-device test.

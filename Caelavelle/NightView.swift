@@ -235,12 +235,18 @@ struct NightView: View {
         }
     }
 
+    /// Music greets the viewer at the title, from the first moment and after every return to the app.
+    private func welcome() {
+        guard session.stage == .entrance, reminder.openedDay == nil, sound.current == nil else { return }
+        if room == nil || room == .sounds { sound.playLanding() }
+    }
+
     private func phaseChanged(to phase: ScenePhase) {
         switch phase {
         case .active:
             session.resume()
             session.saved.loadIfNeeded()
-            if reminder.openedDay == nil { sound.enteredForeground() }
+            welcome()
             listenIfWaiting()
             if !LaunchOptions.isFreshStart { Task { await reminder.sync(with: session.saved) } }
         case .background:
@@ -255,7 +261,10 @@ struct NightView: View {
 
     /// The morning page replaces the night completely: no music, no microphone, no drawing behind it.
     private func morningChanged(isOpen: Bool) {
-        guard isOpen else { return }
+        guard isOpen else {
+            if scenePhase == .active { welcome() }
+            return
+        }
         room = nil
         listener.stop()
         session.returnToEntrance()

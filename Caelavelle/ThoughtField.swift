@@ -37,7 +37,7 @@ struct ThoughtField: View {
     /// Rises to its place in the sky, lingers through the countdown and dissolves with the breath.
     @ViewBuilder
     private func savedLight(_ light: Departure, index: Int, now: TimeInterval, size: CGSize) -> some View {
-        let fade = 1 - min(1, max(0, ((session.journeyTime ?? 0) - 48) / 26))
+        let fade = 1 - min(1, max(0, ((session.journeyTime ?? 0) - Journey.countdownEnds - 18) / 26))
         if fade > 0 {
             let progress = session.reduceMotion ? 1 : min(1, (now - light.leftAt) / 2.6)
             let travel = 1 - pow(1 - progress, 3)

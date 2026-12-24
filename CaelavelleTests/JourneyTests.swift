@@ -9,14 +9,23 @@ final class JourneyTests: XCTestCase {
         NightScene(size: size, reduceMotion: reduceMotion, cueSizes: cues)
     }
 
-    func testCountdownValues() {
-        for (time, value) in [(0.0, 10), (2.99, 10), (3, 9), (15, 5), (27, 1), (29.99, 1)] {
+    func testCountdownValuesAndPauses() {
+        for (time, value) in [(0.0, 10), (3.99, 10), (4.5, 9), (8.49, 9), (22.5, 5), (40.5, 1), (44.49, 1)] {
             XCTAssertEqual(Journey.numeral(at: time)?.value, value, "\(time)")
         }
-        XCTAssertNil(Journey.numeral(at: 30))
-        XCTAssertNil(Journey.numeral(at: -0.1))
-        XCTAssertTrue(scene().journey(at: 30.5).contains { $0.ink == .number(0) }, "Zero recedes after one")
-        XCTAssertFalse(scene().journey(at: 32).contains { $0.ink == .number(0) })
+        for time in [-0.1, 4, 4.49, 44.5, 45] { XCTAssertNil(Journey.numeral(at: time), "\(time)") }
+        XCTAssertTrue(scene().journey(at: 4.2).isEmpty, "Nothing between two numbers")
+        XCTAssertTrue(scene().journey(at: 45.5).contains { $0.ink == .number(0) }, "Zero recedes after one")
+        XCTAssertFalse(scene().journey(at: 47).contains { $0.ink == .number(0) })
+    }
+
+    func testNumbersNeverRush() {
+        for step in 0..<400 {
+            let now = Journey.numeralScale(at: Double(step) / 400), next = Journey.numeralScale(at: Double(step + 1) / 400)
+            let growth = (next / now - 1) / (Journey.numeralTravels / 400)
+            XCTAssertGreaterThan(growth, 0)
+            XCTAssertLessThan(growth, 0.5, "At most half its size again each second")
+        }
     }
 
     func testTwoGuidedBreathsThenNoMoreWords() {
@@ -31,13 +40,13 @@ final class JourneyTests: XCTestCase {
     }
 
     func testPhrasesThenRingThenSleeper() {
-        XCTAssertFalse(scene().journey(at: 33.9).contains { $0.ink == .phraseGrains })
-        XCTAssertTrue(scene().journey(at: 50).contains { $0.ink == .phraseGrains })
-        XCTAssertFalse(scene().journey(at: 70).contains { $0.ink == .phraseGrains })
-        XCTAssertTrue(scene().journey(at: 73).contains { $0.ink == .sweptPicture(.cloudA) })
-        XCTAssertFalse(scene().journey(at: 73).contains { $0.ink == .arrivalGrains })
-        XCTAssertTrue(scene().journey(at: 78).contains { $0.ink == .arrivalGrains })
-        XCTAssertTrue(scene().journey(at: 84).contains { $0.ink == .picture(.quilt) })
+        XCTAssertFalse(scene().journey(at: 48.9).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 65).contains { $0.ink == .phraseGrains })
+        XCTAssertFalse(scene().journey(at: 85).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 88).contains { $0.ink == .sweptPicture(.cloudA) })
+        XCTAssertFalse(scene().journey(at: 88).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 93).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 99).contains { $0.ink == .picture(.quilt) })
         XCTAssertTrue(scene().rescue(at: 31, shade: 0.5).contains { $0.ink == .picture(.quilt) })
     }
 
@@ -46,13 +55,13 @@ final class JourneyTests: XCTestCase {
             var scene = scene()
             scene.world = world
             func lamp(_ visibility: Farewell.Visibility) -> Sprite? {
-                scene.journey(at: 140, visibility: visibility).first { $0.ink == .brightPicture(.lamp) }?.sprites.first
+                scene.journey(at: 155, visibility: visibility).first { $0.ink == .brightPicture(.lamp) }?.sprites.first
             }
             let gone = Farewell.Visibility(body: 0, ringRelease: 1, bodyRelease: 1)
             XCTAssertEqual(lamp(.init()), lamp(gone), world.name)
-            XCTAssertFalse(scene.journey(at: 140, visibility: gone).contains { $0.ink == .picture(.zed) })
+            XCTAssertFalse(scene.journey(at: 155, visibility: gone).contains { $0.ink == .picture(.zed) })
             let black = Farewell.Visibility(body: 0, lamp: 0, ringRelease: 1, bodyRelease: 1)
-            XCTAssertTrue(scene.journey(at: 140, visibility: black).allSatisfy { $0.ink == .fill })
+            XCTAssertTrue(scene.journey(at: 155, visibility: black).allSatisfy { $0.ink == .fill })
         }
     }
 
@@ -64,7 +73,7 @@ final class JourneyTests: XCTestCase {
 
     func testReduceMotionKeepsDigitsStill() {
         let early = scene(reduceMotion: true).journey(at: 0.5).first?.motion.size
-        let late = scene(reduceMotion: true).journey(at: 2.5).first?.motion.size
+        let late = scene(reduceMotion: true).journey(at: 3.5).first?.motion.size
         XCTAssertEqual(early, late)
     }
 
@@ -72,7 +81,7 @@ final class JourneyTests: XCTestCase {
         func quilt(at time: TimeInterval) -> Sprite? {
             scene().journey(at: time).first { $0.ink == .picture(.quilt) }?.sprites.first
         }
-        guard let low = quilt(at: 83), let high = quilt(at: 89) else { return XCTFail("No quilt") }
+        guard let low = quilt(at: 98), let high = quilt(at: 104) else { return XCTFail("No quilt") }
         XCTAssertGreaterThan(high.axisY.y, low.axisY.y * 1.09)
     }
 
