@@ -49,11 +49,11 @@ jobs:
           mkdir -p parity
           xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Caelavelle.app
           for t in 0 2 5 10; do
-            xcrun simctl launch --terminate-running-process "$UDID" com.xordia.snoozmos -entranceTime $t
+            xcrun simctl launch --terminate-running-process "$UDID" com.xordia.caelavelle -entranceTime $t
             sleep 5
             xcrun simctl io "$UDID" screenshot "parity/ios-$t.png"
           done
-          xcrun simctl terminate "$UDID" com.xordia.snoozmos || true
+          xcrun simctl terminate "$UDID" com.xordia.caelavelle || true
           PIXELS="$(sips -g pixelWidth -g pixelHeight parity/ios-0.png | awk '/pixel/ {print $2}' | xargs)"
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install webkit

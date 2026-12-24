@@ -155,7 +155,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle";
 				INFOPLIST_FILE = "Config/Caelavelle-Info.plist";
 				ENABLE_PREVIEWS = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
@@ -175,7 +175,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle";
 				INFOPLIST_FILE = "Config/Caelavelle-Info.plist";
 				ENABLE_PREVIEWS = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
@@ -258,7 +258,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle.tests";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Caelavelle.app/Caelavelle";
 			};
@@ -268,7 +268,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle.tests";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Caelavelle.app/Caelavelle";
 			};
@@ -353,7 +353,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle.uitests";
 				TEST_TARGET_NAME = "Caelavelle";
 			};
 			name = Debug;
@@ -362,7 +362,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.snoozmos.uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xordia.caelavelle.uitests";
 				TEST_TARGET_NAME = "Caelavelle";
 			};
 			name = Release;
