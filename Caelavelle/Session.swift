@@ -145,7 +145,7 @@ final class Session {
         farewell = Farewell(stage: farewell.stage == .awaitingFirst ? .releasing : .fading, since: elapsed)
     }
 
-    /// Gives the viewer another minute, for example to answer the microphone question.
+    /// Gives the viewer another minute.
     func stayAwake() {
         guard farewell.isWaiting else { return }
         if isResting {

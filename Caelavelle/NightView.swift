@@ -50,7 +50,7 @@ struct NightView: View {
         .onChange(of: session.stage) { _, stage in stageChanged(to: stage) }
         .onChange(of: session.farewell.stage) { _, stage in farewellChanged(to: stage) }
         .onChange(of: session.isResting) { _, isResting in
-            if isResting { listener.stop() }
+            if isResting { listener.stop() } else { listenIfWaiting() }
             keepScreenAwake()
         }
         .onChange(of: scenePhase, initial: true) { _, phase in phaseChanged(to: phase) }
@@ -77,7 +77,7 @@ struct NightView: View {
                     EmptyView()
                 }
                 if session.farewell.isWaiting {
-                    FarewellPrompt(session: session, listener: listener).transition(.opacity)
+                    FarewellPrompt(text: farewellText).transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: reduceMotion ? 0.2 : 1.4), value: session.stage)
@@ -101,14 +101,22 @@ struct NightView: View {
             if !session.thoughts.isEmpty || !session.farewells.isEmpty || !session.savedLights.isEmpty {
                 ThoughtField(session: session, isPaused: isStill)
             }
-            if session.isResting {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { session.stayAwake() }
-                    .accessibilityHidden(true)
-            }
+            if session.farewell.isWaiting { exhaleButton }
             if session.stage == .dark { returnButton }
         }
+    }
+
+    private var farewellText: String {
+        let words = session.farewell.stage == .awaitingLast ? "One last gentle exhale" : "Gently breathe out"
+        return listener.isListening ? words : words + ", or tap"
+    }
+
+    /// A touch anywhere counts as the breath out.
+    private var exhaleButton: some View {
+        Button { session.exhale() } label: { Color.clear.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(farewellText)
+            .accessibilityIdentifier("exhale")
     }
 
     /// True black over a sky that has stopped drawing. A touch anywhere brings the title back.
@@ -190,7 +198,8 @@ struct NightView: View {
 
     private func stageChanged(to stage: Session.Stage) {
         switch stage {
-        case .entering, .rescue: sound.playJourney()
+        case .entering: beginJourney()
+        case .rescue: sound.playJourney()
         case .waking: sound.stop(over: 0.9)
         case .entrance where reminder.openedDay == nil: sound.playLanding()
         default: break
@@ -198,9 +207,27 @@ struct NightView: View {
         keepScreenAwake()
     }
 
+    /// The very first night the system asks about the microphone here, before anything has begun.
+    /// The journey stands at its first moment until the question is answered, either way.
+    private func beginJourney() {
+        guard ExhaleListener.needsPermission, !LaunchOptions.isFreshStart else { return sound.playJourney() }
+        session.pause()
+        Task {
+            await ExhaleListener.askPermission()
+            session.resume()
+            if session.stage != .entrance { sound.playJourney() }
+        }
+    }
+
+    private func listenIfWaiting() {
+        if scenePhase != .background, session.farewell.isWaiting, !session.isResting { listener.start() }
+    }
+
     private func farewellChanged(to stage: Farewell.Stage) {
         switch stage {
-        case .awaitingFirst, .awaitingLast: listener.startOver()
+        case .awaitingFirst, .awaitingLast:
+            listener.startOver()
+            listenIfWaiting()
         case .fading:
             listener.stop()
             sound.stop(over: Farewell.soundFade)
@@ -214,6 +241,7 @@ struct NightView: View {
             session.resume()
             session.saved.loadIfNeeded()
             if reminder.openedDay == nil { sound.enteredForeground() }
+            listenIfWaiting()
             if !LaunchOptions.isFreshStart { Task { await reminder.sync(with: session.saved) } }
         case .background:
             session.suspend()
@@ -254,57 +282,21 @@ struct NightView: View {
     }
 }
 
-/// Asks for a gentle breath out. A tap always does the same.
+/// Asks for a gentle breath out, and mentions the tap only when nobody is listening.
 private struct FarewellPrompt: View {
-    let session: Session
-    let listener: ExhaleListener
+    let text: String
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text(session.farewell.stage == .awaitingLast ? "One last gentle exhale" : "Gently breathe out")
-                .font(.custom("Georgia-Italic", size: 17))
-                .tracking(0.9)
-                .foregroundStyle(Color(hex: 0xd5bf98))
-                .shadow(color: Color(hex: 0xb78a44).opacity(0.25), radius: 6)
-            HStack(spacing: 10) {
-                button(listener.state == .listening ? "Listening · tap to stop"
-                       : listener.state == .connecting ? "Connecting…" : "Enable microphone") {
-                    session.stayAwake()
-                    listener.toggle()
-                }
-                .disabled(listener.state == .connecting)
-                button("Tap instead") { session.exhale() }
-                    .accessibilityIdentifier("exhale")
-            }
-            Text(note)
-                .font(.system(.caption2))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color(hex: 0xad9c85))
-        }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 34)
-    }
-
-    private var note: String {
-        if session.isResting { return "Tap to continue whenever you’re ready" }
-        switch listener.state {
-        case .listening: return "Breathe comfortably near the mic · or tap instead"
-        case .unavailable: return "Microphone unavailable or not allowed · tap instead"
-        default: return "Optional · Breath sound stays on this device"
-        }
-    }
-
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.custom("Georgia", size: 13))
-                .foregroundStyle(Color(hex: 0xbaab94))
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(Color(hex: 0x0d0b12).opacity(0.72), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color(hex: 0xcba971).opacity(0.22)))
-                .contentShape(Capsule())
-        }
+        Text(text)
+            .font(.custom("Georgia-Italic", size: 17))
+            .tracking(0.9)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Color(hex: 0xd5bf98))
+            .shadow(color: Color(hex: 0xb78a44).opacity(0.25), radius: 6)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 64)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

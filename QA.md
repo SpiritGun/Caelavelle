@@ -4,7 +4,7 @@
 > - Entrance: SLEEP and one breathing sound wave, which opens the Sounds room (18 tracks). No other controls.
 > - Journey: release or hold thoughts, 10 to 1 in stardust, three phrases, then one of six worlds (never the same twice in a row).
 > - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
-> - The microphone is optional, is asked for only when the viewer turns it on, and measures loudness only. Nothing is recorded, stored or sent.
+> - The microphone is asked for once, on the first tap of SLEEP, never in 3 AM Rescue. It listens only while the night waits for an exhale, and measures loudness only. Nothing is recorded, stored or sent. A tap anywhere always works.
 > - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
 > - Music: `Caelavelle/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
 > - One scheme, one build, no external packages, no web view.

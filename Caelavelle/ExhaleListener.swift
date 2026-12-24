@@ -1,60 +1,49 @@
 import AVFAudio
 import Observation
 
-/// Listens for a breath out, only after the viewer asks. It measures loudness and nothing else:
-/// no sound is recorded, stored or sent anywhere.
+/// Listens for a breath out while the night waits for one, if the viewer has allowed it.
+/// It measures loudness and nothing else: no sound is recorded, stored or sent anywhere.
 @MainActor
 @Observable
 final class ExhaleListener {
-    enum State { case off, connecting, listening, unavailable }
-
-    private(set) var state = State.off
+    private(set) var isListening = false
     @ObservationIgnored var onExhale: () -> Void = {}
     /// Told before the audio session changes, so the music can make room.
     @ObservationIgnored var onChange: (Bool) -> Void = { _ in }
 
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var detector = BreathDetector()
-    @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init() {
         let names = [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification]
         observers = names.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard type != AVAudioSession.InterruptionType.ended.rawValue else { return }
                 MainActor.assumeIsolated { self?.stop() }
             }
         }
     }
 
-    func toggle() {
-        if state == .listening { stop() } else if state != .connecting { start() }
-    }
+    /// True until the viewer has answered the system's question, which it asks only once.
+    static var needsPermission: Bool { AVAudioApplication.shared.recordPermission == .undetermined }
+
+    static func askPermission() async { _ = await AVAudioApplication.requestRecordPermission() }
 
     /// The next breath must begin from quiet.
     func startOver() { detector.startOver() }
 
-    private func start() {
-        state = .connecting
-        attempt += 1
-        let attempt = attempt
-        Task {
-            let isAllowed = await AVAudioApplication.requestRecordPermission()
-            guard attempt == self.attempt, state == .connecting else { return }
-            guard isAllowed, open() else {
-                close()
-                state = .unavailable
-                return
-            }
-            state = .listening
-        }
+    /// Does nothing without permission. A tap always takes the place of a breath.
+    func start() {
+        guard !isListening, AVAudioApplication.shared.recordPermission == .granted else { return }
+        if open() { isListening = true } else { close() }
     }
 
     func stop() {
-        attempt += 1
-        guard state != .off else { return }
+        guard isListening else { return }
+        isListening = false
         close()
-        state = .off
     }
 
     private func open() -> Bool {
@@ -93,7 +82,7 @@ final class ExhaleListener {
     }
 
     private func hear(_ loudness: Double, for duration: TimeInterval) {
-        if state == .listening, detector.hear(loudness, for: duration) { onExhale() }
+        if isListening, detector.hear(loudness, for: duration) { onExhale() }
     }
 
     /// Runs on the audio thread, so it is kept apart from everything on the main one.
