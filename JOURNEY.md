@@ -6,7 +6,7 @@
 > - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
 > - The microphone is optional, is asked for only when the viewer turns it on, and measures loudness only. Nothing is recorded, stored or sent.
 > - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
-> - Music: `Snoozmos/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
+> - Music: `Caelavelle/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
 > - One scheme, one build, no external packages, no web view.
 
 ## Replay the reference

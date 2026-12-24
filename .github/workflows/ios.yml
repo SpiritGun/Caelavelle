@@ -42,12 +42,12 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild build-for-testing -project Snoozmos.xcodeproj -scheme Snoozmos \
+          xcodebuild build-for-testing -project Caelavelle.xcodeproj -scheme Caelavelle \
             -destination "id=$UDID" -derivedDataPath build/dd | tee build.log | grep -E "error:|warning:|TEST BUILD" 
       - name: Capture app and prototype at the same instants
         run: |
           mkdir -p parity
-          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Snoozmos.app
+          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Caelavelle.app
           for t in 0 2 5 10; do
             xcrun simctl launch --terminate-running-process "$UDID" com.xordia.snoozmos -entranceTime $t
             sleep 5
@@ -68,7 +68,7 @@ jobs:
           mkdir -p out
           xcrun simctl io "$UDID" recordVideo --codec h264 --force out/entrance.mov & REC=$!
           STATUS=0
-          xcodebuild test-without-building -project Snoozmos.xcodeproj -scheme Snoozmos \
+          xcodebuild test-without-building -project Caelavelle.xcodeproj -scheme Caelavelle \
             -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath out/tests.xcresult \
             -parallel-testing-enabled NO | tee test.log | grep -E "error:|Test Case|Executed|TEST|PIXELS" || STATUS=$?
           kill -INT $REC; wait $REC || true
@@ -92,14 +92,14 @@ jobs:
       - name: Unsigned device build
         run: |
           set -o pipefail
-          xcodebuild build -project Snoozmos.xcodeproj -scheme Snoozmos -configuration Release \
+          xcodebuild build -project Caelavelle.xcodeproj -scheme Caelavelle -configuration Release \
             -destination "generic/platform=iOS" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO \
             | grep -E "error:|warning:|BUILD"
       - name: Nothing temporary ships
         run: |
-          APP=build/dd/Build/Products/Release-iphoneos/Snoozmos.app
+          APP=build/dd/Build/Products/Release-iphoneos/Caelavelle.app
           find "$APP" -type f
           plutil -p "$APP/Info.plist"
-          if strings "$APP/Snoozmos" | grep -E -- "-journeyTime|-freshStart"; then exit 1; fi
+          if strings "$APP/Caelavelle" | grep -E -- "-journeyTime|-freshStart"; then exit 1; fi
           if find "$APP" | grep -v AppIcon | grep -E "\.(html|png|md|txt)$"; then exit 1; fi
-          for track in Snoozmos/Music/*; do test -f "$APP/$(basename "$track")"; done
+          for track in Caelavelle/Music/*; do test -f "$APP/$(basename "$track")"; done

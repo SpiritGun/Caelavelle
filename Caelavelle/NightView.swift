@@ -120,7 +120,7 @@ struct NightView: View {
     }
 
     private var notice: some View {
-        Text("Your thought is saved. To see it in the morning, allow notifications for Snoozmos in Settings.")
+        Text("Your thought is saved. To see it in the morning, allow notifications for Caelavelle in Settings.")
             .font(.custom("Georgia-Italic", size: 15))
             .multilineTextAlignment(.center)
             .foregroundStyle(Color(hex: 0xffe5af))

@@ -1,10 +1,10 @@
-# Snoozmos · Claude Code handoff
+# Caelavelle · Claude Code handoff
 
-Unzip this folder on the Mac. Open the Snoozmos folder in Claude Code with access to Xcode. Paste the block below. Keep Audio and Reference alongside CLAUDE.md. The HTML also runs standalone in a desktop browser.
+Unzip this folder on the Mac. Open the Caelavelle folder in Claude Code with access to Xcode. Paste the block below. Keep Audio and Reference alongside CLAUDE.md. The HTML also runs standalone in a desktop browser.
 
 ## Paste into Claude Code
 
-> Build Snoozmos as a native Swift iPhone app. First read CLAUDE.md, JOURNEY.md and QA.md in this folder. Inspect Reference/journey-readable.txt and the reference frames. Run Reference/sleep-journey.html in a browser if available. The HTML is the final visual and interaction reference. Preserve the creative direction and timings. Keep the references and original audio files intact. Do not ship a web view.
+> Build Caelavelle as a native Swift iPhone app. First read CLAUDE.md, JOURNEY.md and QA.md in this folder. Inspect Reference/journey-readable.txt and the reference frames. Run Reference/sleep-journey.html in a browser if available. The HTML is the final visual and interaction reference. Preserve the creative direction and timings. Keep the references and original audio files intact. Do not ship a web view.
 >
 > Start work now on Phase 1 only. Inspect the repository and installed Apple toolchain, then create or integrate a buildable iPhone target, implement the cinematic SLEEP entrance, and demonstrate tap versus hold with temporary debug feedback. Use native SwiftUI and SpriteKit. Match the typography, ray movement, depth and darkness. Implement the fallback if custom shader work is deferred. Build and run on an available iPhone simulator, capture a portrait screenshot and short recording if possible, and report actual tests, changed files and any differences from the reference. If Xcode is unavailable, prepare the source and project files you can and state precisely what remains unverified. Do not claim a successful run without one. Stop for my visual review before Phase 2. Do not publish, sign in, upload or change team settings.
 

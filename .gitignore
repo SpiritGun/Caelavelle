@@ -4,7 +4,7 @@ build/
 DerivedData/
 *.xcresult
 
-# The app's copies of the recordings are in Snoozmos/Music. The original masters, and the
+# The app's copies of the recordings are in Caelavelle/Music. The original masters, and the
 # HTML that embeds them, stay local.
 Audio/
 Reference/sleep-journey.html

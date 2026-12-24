@@ -1,5 +1,5 @@
 import XCTest
-@testable import Snoozmos
+@testable import Caelavelle
 
 final class JourneyTests: XCTestCase {
     private let screens = [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)]

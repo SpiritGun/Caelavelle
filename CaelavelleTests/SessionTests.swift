@@ -1,5 +1,5 @@
 import XCTest
-@testable import Snoozmos
+@testable import Caelavelle
 
 @MainActor
 final class SessionTests: XCTestCase {

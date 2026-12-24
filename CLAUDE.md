@@ -1,4 +1,4 @@
-# Snoozmos · native iPhone implementation
+# Caelavelle · native iPhone implementation
 
 > **Dream Worlds update.** Where this file disagrees with the list below, the list wins.
 > - Entrance: SLEEP and one breathing sound wave, which opens the Sounds room (18 tracks). No other controls.
@@ -6,16 +6,16 @@
 > - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
 > - The microphone is optional, is asked for only when the viewer turns it on, and measures loudness only. Nothing is recorded, stored or sent.
 > - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
-> - Music: `Snoozmos/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
+> - Music: `Caelavelle/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
 > - One scheme, one build, no external packages, no web view.
 
 The goal is a quiet bedtime ritual for people with thoughts still running through their minds. The emotional sequence is release, descent, rest. Keep controls sparse and the pace unhurried. Build the experience from Reference/sleep-journey.html. Read JOURNEY.md and QA.md before coding. Preserve user edits and follow the user's latest explicit decisions.
 
 ## Proposed project defaults
 
-- Product Snoozmos. Proposed bundle ID com.xordia.snoozmos. iPhone only, portrait, iOS 17 minimum. Confirm name, identifier, team and commercial audio rights before distribution. Leave signing and pricing to the owner.
+- Product Caelavelle. Proposed bundle ID com.xordia.snoozmos. iPhone only, portrait, iOS 17 minimum. Confirm name, identifier, team and commercial audio rights before distribution. Leave signing and pricing to the owner.
 - Swift, SwiftUI, SpriteKit and AVFAudio. Use a small Metal shader only where it visibly improves the light rays. No external packages required. No WebView, HTML runtime, remote service, AI inference, account, ads, analytics, microphone, notifications or HealthKit. No paywall or StoreKit code for an upfront paid download.
-- If the directory is empty of native code, create Snoozmos.xcodeproj with a shared Snoozmos scheme, a Snoozmos source folder and a small test target. Otherwise integrate with the existing compatible project. Use a single source of truth for the session. Prefer a few cohesive files. Avoid extra package managers, generated build output in the repository and duplicate targets.
+- If the directory is empty of native code, create Caelavelle.xcodeproj with a shared Caelavelle scheme, a Caelavelle source folder and a small test target. Otherwise integrate with the existing compatible project. Use a single source of truth for the session. Prefer a few cohesive files. Avoid extra package managers, generated build output in the repository and duplicate targets.
 - Reference and documentation files stay outside target membership. Bundle only one copy of each approved music track. No other soundtracks, third-party website assets or copied site code.
 
 ## Architecture

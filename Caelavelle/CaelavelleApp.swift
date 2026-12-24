@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct SnoozmosApp: App {
+struct CaelavelleApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
