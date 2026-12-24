@@ -2,91 +2,163 @@ import AVFAudio
 import Observation
 import QuartzCore
 
-/// Plays the two tracks, crossfades between them, breathes with the journey and always
-/// ends in silence. Off unless the viewer asks for it.
+/// Plays one recording at a time, crossfading between them and always ending in silence.
 @MainActor
 @Observable
 final class Soundscape {
-    private enum Scene { case entrance, journey, rescue }
+    enum Purpose: Equatable {
+        case landing, journey, preview, listening
 
-    private(set) var timer = SoundTimer.off
-    /// False in a build without the recordings.
-    let isAvailable: Bool
+        var fadeIn: TimeInterval {
+            switch self {
+            case .preview: 0.3
+            case .journey: 2.7
+            case .landing, .listening: 1.4
+            }
+        }
 
-    @ObservationIgnored private let session: Session
+        /// Whether it goes on when the phone is locked.
+        var playsInBackground: Bool { self == .journey || self == .listening }
+    }
+
+    static let journeyMinutes = 30.0
+
+    /// What plays now, or is about to.
+    private(set) var current: (sound: Sound, purpose: Purpose)?
+    private(set) var isEnabled: Bool
+    private(set) var journeySound: Sound
+    private(set) var volume: Double
+    /// False if the last recording could not be played.
+    private(set) var isWorking = true
+    /// Called when a timed session of listening has faded to silence, or had to stop.
+    @ObservationIgnored var onListeningEnded: () -> Void = {}
+
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let engine = AVAudioEngine()
-    @ObservationIgnored private var entrance: LoopingTrack?
-    @ObservationIgnored private var journey: LoopingTrack?
-    @ObservationIgnored private var isRescue = false
+    @ObservationIgnored private let library = SoundLibrary()
+    @ObservationIgnored private var voices: [Voice] = []
+    /// Raised by every request, so that a recording that loads late never starts over a newer one.
+    @ObservationIgnored private var revision = 0
     @ObservationIgnored private var isInterrupted = false
+    @ObservationIgnored private var isListening = false
+    @ObservationIgnored private var returnsToLanding = false
+    @ObservationIgnored private var master = 0.0
+    @ObservationIgnored private var lastTick = 0.0
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    init(session: Session) {
-        self.session = session
-        // Loop points come from the recordings themselves. The entrance overlaps its last six
-        // seconds. The long track has faded by 4:22 and is silent from 4:36, so it overlaps there.
-        entrance = LoopingTrack(name: "Veil-of-Night", type: "wav", loopEnd: 36, overlap: 6, isFiltered: false)
-        journey = LoopingTrack(name: "low-tide-satellites-clean", type: "mp3", loopEnd: 276, overlap: 14, isFiltered: true)
-        isAvailable = entrance != nil && journey != nil
-        entrance?.connect(to: engine)
-        journey?.connect(to: engine)
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
+        volume = min(1, max(0, defaults.object(forKey: "soundVolume") as? Double ?? 0.65))
+        journeySound = defaults.string(forKey: "journeySound").flatMap(Sound.with) ?? .defaultJourney
+        master = volume
         observeSystem()
     }
 
     // MARK: Choices
 
-    func choose(_ choice: SoundTimer) {
-        timer = isAvailable ? choice : .off
-        guard timer != .off else { return fadeOut() }
-        play(session.stage == .entrance ? .entrance : .journey)
+    func setEnabled(_ value: Bool) {
+        isEnabled = value
+        defaults.set(value, forKey: "soundEnabled")
+        if !value { stop(over: 0.8) }
     }
 
-    func toggle() { choose(timer == .off ? .tenMinutes : .off) }
+    func setVolume(_ value: Double) {
+        volume = min(1, max(0, value))
+        defaults.set(volume, forKey: "soundVolume")
+    }
 
-    func stageChanged(to stage: Session.Stage) {
-        switch stage {
-        case .entering where timer != .off: play(.journey)
-        case .rescue where timer != .off: play(.rescue)
-        case .waking: choose(.off)
-        default: break
-        }
+    func chooseForJourney(_ sound: Sound) {
+        journeySound = sound
+        defaults.set(sound.id, forKey: "journeySound")
     }
 
     // MARK: Playback
 
-    private func play(_ scene: Scene) {
-        guard let next = scene == .entrance ? entrance : journey,
-              let previous = scene == .entrance ? journey : entrance else { return }
-        let now = CACurrentMediaTime()
-        previous.envelope = previous.envelope?.stopping(at: now)
+    func playLanding() { play(.landing, for: .landing) }
 
-        let level = next.envelope?.level(at: now) ?? 0
-        next.envelope = scene == .rescue
-            ? SoundEnvelope(startsAt: now, from: level, peak: 0.32, fadeIn: 10, endsAt: now + Rescue.soundEnds, fadeOut: 90)
-            : SoundEnvelope(startsAt: now, from: level, endsAt: now + timer.duration)
-        isRescue = scene == .rescue
-        startIfNeeded()
-    }
+    func playJourney() { play(journeySound, for: .journey, minutes: Self.journeyMinutes) }
 
-    private func fadeOut() {
-        let now = CACurrentMediaTime()
-        for track in [entrance, journey] { track?.envelope = track?.envelope?.stopping(at: now) }
-    }
-
-    private func startIfNeeded() {
-        guard !isInterrupted else { return }
-        do {
-            if !engine.isRunning {
-                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-                try AVAudioSession.sharedInstance().setActive(true)
-                try engine.start()
+    func play(_ sound: Sound, for purpose: Purpose, minutes: Double? = nil) {
+        guard isEnabled else { return stop(over: 0.5) }
+        if let current, current.sound == sound, current.purpose == purpose { return }
+        current = (sound, purpose)
+        isWorking = true
+        revision += 1
+        let request = revision
+        Task {
+            let recording = await library.recording(of: sound)
+            guard request == revision else { return }
+            guard let recording, startEngine(connecting: recording, for: purpose, minutes: minutes) else {
+                isWorking = false
+                stop(over: 0.5)
+                if purpose == .listening { onListeningEnded() }
+                return
             }
-        } catch {
-            return stop()
         }
-        for track in [entrance, journey] where track?.envelope != nil { track?.play() }
+    }
+
+    func stop(over duration: TimeInterval = 2.5) {
+        revision += 1
+        current = nil
+        let now = CACurrentMediaTime()
+        for voice in voices { voice.retire(at: now, over: max(0.02, duration)) }
+    }
+
+    /// Leaves nothing playing out of sight except what was chosen for sleep.
+    func enteredBackground() {
+        guard let current, !current.purpose.playsInBackground else { return }
+        stop(over: 0.4)
+        returnsToLanding = true
+    }
+
+    func enteredForeground() {
+        if returnsToLanding, current == nil { playLanding() }
+        returnsToLanding = false
+    }
+
+    /// The microphone hears better, and mistakes less, when the music leans back.
+    func setListening(_ value: Bool) {
+        isListening = value
+        if !value, voices.isEmpty, current == nil { shutDown() }
+    }
+
+    private func startEngine(connecting recording: Recording, for purpose: Purpose, minutes: Double?) -> Bool {
+        isInterrupted = false // Whoever asks for sound now has already ended the call or the alarm.
+        let now = CACurrentMediaTime()
+        let voice = Voice(recording: recording, purpose: purpose,
+                          envelope: .playing(from: now, fadeIn: purpose.fadeIn, minutes: minutes))
+        engine.attach(voice.node)
+        engine.connect(voice.node, to: engine.mainMixerNode, format: recording.loop.format)
+        guard startEngineIfNeeded() else {
+            engine.detach(voice.node)
+            return false
+        }
+        for old in voices { old.retire(at: now, over: purpose.fadeIn) }
+        voices.append(voice)
+        voice.play()
+        startClock()
+        return true
+    }
+
+    private func startEngineIfNeeded() -> Bool {
+        guard !engine.isRunning else { return true }
+        do {
+            // While the microphone is on, `ExhaleListener` has already prepared the session.
+            if !isListening { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
+            try AVAudioSession.sharedInstance().setActive(true)
+            engine.mainMixerNode.outputVolume = Float(master)
+            try engine.start()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func startClock() {
         guard clock == nil else { return }
+        lastTick = CACurrentMediaTime()
         let clock = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -96,36 +168,41 @@ final class Soundscape {
 
     private func tick() {
         let now = CACurrentMediaTime()
-        for track in [entrance, journey] {
-            guard let track, let envelope = track.envelope else { continue }
-            if now >= envelope.endsAt {
-                track.stop()
-                track.envelope = nil
-            } else {
-                track.update(level: envelope.level(at: now), tone: tone)
-            }
-        }
-        if entrance?.envelope == nil, journey?.envelope == nil { stop() }
-    }
+        let target = volume * (isListening ? 0.45 : 1)
+        master += (target - master) * (1 - exp(-(now - lastTick) / (isListening ? 0.4 : 0.07)))
+        lastTick = now
+        engine.mainMixerNode.outputVolume = Float(master)
 
-    private var tone: BreathTone {
-        if isRescue, let time = session.rescueTime { return .rescue(at: time) }
-        if let time = session.journeyTime { return .journey(at: time) }
-        return .open
+        var finished: Voice?
+        for voice in voices {
+            voice.update(level: voice.envelope.level(at: now))
+            guard now >= voice.envelope.endsAt else { continue }
+            voice.stop()
+            engine.detach(voice.node)
+            finished = voice
+        }
+        guard let finished else { return }
+        voices.removeAll { $0.envelope.endsAt <= now }
+        guard voices.isEmpty else { return }
+        // Only a timer runs out while its sound is still the current one.
+        let ranOut = !finished.isRetired
+        if ranOut { current = nil }
+        if current == nil { shutDown() }
+        if ranOut, finished.purpose == .listening { onListeningEnded() }
     }
 
     /// Everything off, with nothing left running to keep the app awake.
-    private func stop() {
+    private func shutDown() {
         clock?.invalidate()
         clock = nil
-        for track in [entrance, journey] {
-            track?.stop()
-            track?.envelope = nil
+        for voice in voices {
+            voice.stop()
+            engine.detach(voice.node)
         }
+        voices = []
         engine.stop()
+        guard !isListening else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        isRescue = false
-        timer = .off
     }
 
     // MARK: System
@@ -141,7 +218,7 @@ final class Soundscape {
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             // Headphones came out: never carry on through the speaker beside someone asleep.
             guard reason == .oldDeviceUnavailable else { return }
-            MainActor.assumeIsolated { self?.stop() }
+            MainActor.assumeIsolated { self?.giveUp() }
         })
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restart() }
@@ -149,141 +226,153 @@ final class Soundscape {
     }
 
     private func interrupted(began: Bool, mayResume: Bool) {
-        guard clock != nil || isInterrupted else { return }
         if began {
             isInterrupted = true
             clock?.invalidate()
             clock = nil
-            for track in [entrance, journey] { track?.pause() }
+            for voice in voices { voice.pause() }
             engine.pause()
-        } else {
+        } else if isInterrupted {
             isInterrupted = false
-            if mayResume { restart() } else { stop() }
+            if mayResume { restart() } else { giveUp() }
         }
     }
 
+    /// The output changed, for example when the microphone joined in. Carry on from the same place.
     private func restart() {
-        guard timer != .off, !isInterrupted else { return }
-        for track in [entrance, journey] { track?.pause() }
-        startIfNeeded()
+        guard !voices.isEmpty, !isInterrupted else { return }
+        for voice in voices { voice.pause() }
+        guard startEngineIfNeeded() else { return giveUp() }
+        for voice in voices { voice.play() }
+        startClock()
+    }
+
+    private func giveUp() {
+        let wasListening = current?.purpose == .listening
+        revision += 1
+        current = nil
+        shutDown()
+        if wasListening { onListeningEnded() }
     }
 }
 
-/// One recording that loops by overlapping its end with its own beginning. Streams from
-/// disk, so the long track is never held in memory.
+/// A recording ready to loop without a seam: what is heard once, then what repeats.
+private struct Recording: @unchecked Sendable {
+    let intro: AVAudioPCMBuffer?
+    let loop: AVAudioPCMBuffer
+
+    init?(_ sound: Sound) {
+        guard let url = Bundle.main.url(forResource: sound.file, withExtension: sound.type),
+              let file = try? AVAudioFile(forReading: url),
+              let whole = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: whole)) != nil, whole.frameLength > 0 else { return nil }
+        var content = 0..<Int(whole.frameLength)
+        if sound.type == "mp3", let handle = try? FileHandle(forReadingFrom: url) {
+            defer { try? handle.close() }
+            if let head = try? handle.read(upToCount: 4096), let padding = EncoderPadding(mp3: head) {
+                content = padding.content(ofDecoded: content.count)
+            }
+        }
+        let overlap = min(Int(sound.overlap * file.processingFormat.sampleRate), content.count / 3)
+        guard overlap > 0 else {
+            guard let loop = whole.part(content) else { return nil }
+            self.loop = loop
+            intro = nil
+            return
+        }
+        // The end melts into the beginning, which is then skipped on every later pass.
+        guard let loop = whole.part(content.lowerBound + overlap..<content.upperBound),
+              let intro = whole.part(content.lowerBound..<content.lowerBound + overlap),
+              let tail = loop.floatChannelData, let head = intro.floatChannelData else { return nil }
+        let offset = Int(loop.frameLength) - overlap
+        for channel in 0..<Int(loop.format.channelCount) {
+            for frame in 0..<overlap {
+                let angle = Float(frame) / Float(overlap) * .pi / 2
+                tail[channel][offset + frame] = tail[channel][offset + frame] * cos(angle) + head[channel][frame] * sin(angle)
+            }
+        }
+        self.loop = loop
+        self.intro = intro
+    }
+}
+
+private extension AVAudioPCMBuffer {
+    func part(_ range: Range<Int>) -> AVAudioPCMBuffer? {
+        guard !range.isEmpty, range.upperBound <= Int(frameLength), let source = floatChannelData,
+              let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(range.count)),
+              let target = copy.floatChannelData else { return nil }
+        copy.frameLength = AVAudioFrameCount(range.count)
+        for channel in 0..<Int(format.channelCount) {
+            target[channel].update(from: source[channel] + range.lowerBound, count: range.count)
+        }
+        return copy
+    }
+}
+
+/// Decodes recordings away from the main thread and remembers the last few.
+private actor SoundLibrary {
+    private var recent: [(id: String, recording: Recording)] = []
+
+    func recording(of sound: Sound) -> Recording? {
+        if let known = recent.first(where: { $0.id == sound.id }) { return known.recording }
+        guard let recording = Recording(sound) else { return nil }
+        recent.append((sound.id, recording))
+        if recent.count > 3 { recent.removeFirst() }
+        return recording
+    }
+}
+
+/// One recording being played, with its own volume.
 @MainActor
-private final class LoopingTrack {
-    var envelope: SoundEnvelope?
+private final class Voice {
+    let node = AVAudioPlayerNode()
+    let purpose: Soundscape.Purpose
+    private(set) var envelope: SoundEnvelope
+    /// Fading because something else was asked for, not because its time is up.
+    private(set) var isRetired = false
 
-    private let files: [AVAudioFile]
-    private let players = [AVAudioPlayerNode(), AVAudioPlayerNode()]
-    private let mixer = AVAudioMixerNode()
-    private let filter: AVAudioUnitEQ?
-    private let loopEnd: TimeInterval
-    private let overlap: TimeInterval
-    /// Where each player began in the recording, or nil if it is idle.
-    private var offsets: [TimeInterval?] = [nil, nil]
-    /// The last known place of each player, kept so a pause can carry on from there.
-    private var positions: [TimeInterval] = [0, 0]
-    private var lead = 0
-    private var isFirstPass = true
+    private let recording: Recording
+    /// Frames heard before the node last started, and since.
+    private var heardBefore = 0
+    private var heardSince = 0
 
-    init?(name: String, type: String, loopEnd: TimeInterval, overlap: TimeInterval, isFiltered: Bool) {
-        // Each player reads through its own file, because both read at once during the overlap.
-        guard let url = Bundle.main.url(forResource: name, withExtension: type),
-              let first = try? AVAudioFile(forReading: url), let second = try? AVAudioFile(forReading: url) else { return nil }
-        files = [first, second]
-        self.loopEnd = min(loopEnd, Double(first.length) / first.processingFormat.sampleRate)
-        self.overlap = overlap
-        filter = isFiltered ? AVAudioUnitEQ(numberOfBands: 1) : nil
-        if let band = filter?.bands.first {
-            band.filterType = .lowPass
-            band.frequency = Float(BreathTone.open.cutoff)
-            band.bypass = false
-        }
+    init(recording: Recording, purpose: Soundscape.Purpose, envelope: SoundEnvelope) {
+        self.recording = recording
+        self.purpose = purpose
+        self.envelope = envelope
+        node.volume = 0
     }
 
-    func connect(to engine: AVAudioEngine) {
-        let format = files[0].processingFormat
-        engine.attach(mixer)
-        for player in players {
-            engine.attach(player)
-            engine.connect(player, to: mixer, format: format)
-        }
-        if let filter {
-            engine.attach(filter)
-            engine.connect(mixer, to: filter, format: format)
-            engine.connect(filter, to: engine.mainMixerNode, format: format)
-        } else {
-            engine.connect(mixer, to: engine.mainMixerNode, format: format)
-        }
-        mixer.outputVolume = 0
-    }
-
-    /// Starts from the beginning, or carries on from a pause. Does nothing if already playing.
+    /// Starts from the beginning, or carries on from a pause.
     func play() {
-        guard offsets[0] == nil, offsets[1] == nil else { return }
-        schedule(lead, from: positions[lead])
+        let intro = Int(recording.intro?.frameLength ?? 0), loop = Int(recording.loop.frameLength)
+        if heardBefore < intro {
+            if let rest = recording.intro?.part(heardBefore..<intro) { node.scheduleBuffer(rest, at: nil, options: []) }
+        } else {
+            let place = (heardBefore - intro) % loop
+            if place > 0, let rest = recording.loop.part(place..<loop) { node.scheduleBuffer(rest, at: nil, options: []) }
+        }
+        node.scheduleBuffer(recording.loop, at: nil, options: .loops)
+        node.play()
     }
 
     func pause() {
-        for index in players.indices {
-            positions[index] = position(of: index)
-            players[index].stop()
-            offsets[index] = nil
-        }
+        heardBefore += heardSince
+        heardSince = 0
+        node.stop()
     }
 
-    func stop() {
-        for index in players.indices {
-            players[index].stop()
-            offsets[index] = nil
-            positions[index] = 0
-        }
-        lead = 0
-        isFirstPass = true
-        mixer.outputVolume = 0
+    func stop() { node.stop() }
+
+    func retire(at time: TimeInterval, over duration: TimeInterval) {
+        envelope = envelope.stopping(at: time, over: duration)
+        isRetired = true
     }
 
-    func update(level: Double, tone: BreathTone) {
-        var time = position(of: lead)
-        positions[lead] = time
-        if time >= loopEnd - overlap {
-            lead = 1 - lead
-            isFirstPass = false
-            schedule(lead, from: 0)
-            time = 0
+    func update(level: Double) {
+        node.volume = Float(level)
+        if let render = node.lastRenderTime, render.isSampleTimeValid, let time = node.playerTime(forNodeTime: render) {
+            heardSince = max(0, Int(time.sampleTime))
         }
-        // Equal-power crossfade between the end of one pass and the start of the next.
-        let progress = min(1, time / overlap) * .pi / 2
-        players[lead].volume = isFirstPass ? 1 : Float(sin(progress))
-        players[1 - lead].volume = isFirstPass ? 0 : Float(cos(progress))
-
-        if let band = filter?.bands.first {
-            band.frequency = Float(tone.cutoff)
-            mixer.outputVolume = Float(level * tone.gain)
-        } else {
-            mixer.outputVolume = Float(level)
-        }
-    }
-
-    private func schedule(_ index: Int, from start: TimeInterval) {
-        let file = files[index], rate = file.processingFormat.sampleRate
-        let first = AVAudioFramePosition(start * rate)
-        let count = AVAudioFramePosition(loopEnd * rate) - first
-        guard count > 0 else { return }
-        players[index].stop()
-        players[index].volume = isFirstPass ? 1 : 0
-        players[index].scheduleSegment(file, startingFrame: first, frameCount: AVAudioFrameCount(count), at: nil)
-        players[index].play()
-        offsets[index] = start
-        positions[index] = start
-    }
-
-    /// Seconds into the recording.
-    private func position(of index: Int) -> TimeInterval {
-        guard let offset = offsets[index], let node = players[index].lastRenderTime,
-              let time = players[index].playerTime(forNodeTime: node) else { return positions[index] }
-        return offset + max(0, Double(time.sampleTime) / time.sampleRate)
     }
 }

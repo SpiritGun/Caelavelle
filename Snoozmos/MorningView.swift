@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Thoughts kept overnight, to review and clear.
+/// What was left for today. Only a tap on the morning reminder leads here.
 struct MorningView: View {
     let saved: SavedThoughts
-    @Environment(\.dismiss) private var dismiss
+    let day: String
+    let close: () -> Void
 
     private let gold = Color(red: 0.98, green: 0.867, blue: 0.667)
 
@@ -18,18 +19,17 @@ struct MorningView: View {
                 Text("Good morning")
                     .font(.custom("Georgia-Italic", size: 38, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
-                Text(saved.isStoredOnDevice ? "Saved on this iPhone until you clear them."
-                                            : "Kept until you close the app.")
 
-                if saved.items.isEmpty {
-                    Text("Hold a thought in the night sky to leave it here.")
+                let due = saved.due(on: day)
+                if due.isEmpty {
+                    Text("Nothing waiting for you today.")
                         .padding(.vertical, 28)
                 } else {
-                    VStack(spacing: 0) { ForEach(saved.items) { row($0) } }
+                    VStack(spacing: 0) { ForEach(due) { row($0) } }
                         .padding(.vertical, 20)
                 }
 
-                Button { dismiss() } label: {
+                Button(action: close) {
                     Text("Return to night")
                         .padding(.horizontal, 25)
                         .frame(minHeight: 48)
@@ -47,7 +47,6 @@ struct MorningView: View {
             .frame(maxWidth: .infinity)
         }
         .background { dawn.ignoresSafeArea() }
-        .preferredColorScheme(.dark)
     }
 
     private func row(_ thought: SavedThought) -> some View {
@@ -57,11 +56,11 @@ struct MorningView: View {
                 .textSelection(.enabled)
                 .accessibilityLabel(thought.text)
             Spacer(minLength: 12)
-            Button("Clear") { withAnimation { saved.clear(thought.id) } }
+            Button("Done") { withAnimation { saved.clear(thought.id) } }
                 .font(.custom("Georgia", size: 14))
                 .foregroundStyle(gold)
                 .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Clear \(thought.text)")
+                .accessibilityLabel("Mark \(thought.text) done")
         }
         .padding(.vertical, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(gold.opacity(0.22)).frame(height: 1) }

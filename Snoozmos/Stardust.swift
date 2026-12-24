@@ -47,41 +47,73 @@ extension Sprite {
     }
 }
 
-/// The bed, its quilt, the surrounding clouds and the letter Z, each as a cloud of points
-/// around the origin. Seeded, so every night looks the same and matches the prototype.
-struct Stardust {
-    struct Layer {
-        let size: CGSize
-        /// Baked pixels per point.
-        let density: Double
-        var specks: [Sprite] = []
-        /// As on an HTML canvas, an invalid opacity is ignored and the previous one stays.
-        private var alpha = 1.0
-
-        init(width: Double, height: Double, density: Double) {
-            size = CGSize(width: width, height: height)
-            self.density = density
-        }
-
-        mutating func dot(_ x: Double, _ y: Double, _ color: SIMD4<Float>, _ opacity: Double, _ side: Double) {
-            if opacity >= 0 { alpha = min(1, opacity) }
-            specks.append(.speck(x: x + Double(size.width) / 2, y: y + Double(size.height) / 2,
-                                 size: side, alpha: alpha, color: color))
-        }
-    }
-
-    private(set) var clouds: [Layer] = []
-    private(set) var bed = Layer(width: 700, height: 390, density: 2)
-    private(set) var quilt = Layer(width: 480, height: 240, density: 3)
-    private(set) var zed = Layer(width: 64, height: 64, density: 3)
-
-    private var seed: UInt32 = 8276
+/// The random numbers of the prototype. The order in which they are drawn is part of each picture.
+struct Seed {
+    private var state: UInt32
+    init(_ state: UInt32) { self.state = state }
 
     /// Uniform in 0..<1.
-    private mutating func r() -> Double {
-        seed = 1_664_525 &* seed &+ 1_013_904_223
-        return Double(seed) / 4_294_967_296
+    mutating func next() -> Double {
+        state = 1_664_525 &* state &+ 1_013_904_223
+        return Double(state) / 4_294_967_296
     }
+}
+
+/// A transparent picture made of points around an origin, drawn once and then reused.
+struct DustLayer {
+    let size: CGSize
+    /// Baked pixels per point.
+    let density: Double
+    private let origin: SIMD2<Double>
+    private(set) var specks: [Sprite] = []
+    /// Round strokes drawn over the points.
+    private(set) var dots: [Sprite] = []
+    /// As on an HTML canvas, an invalid opacity is ignored and the previous one stays.
+    private var alpha = 1.0
+
+    init(width: Double, height: Double, density: Double, origin: SIMD2<Double>? = nil, capacity: Int = 0) {
+        size = CGSize(width: width, height: height)
+        self.density = density
+        self.origin = origin ?? SIMD2(width, height) / 2
+        specks.reserveCapacity(capacity)
+    }
+
+    mutating func dot(_ x: Double, _ y: Double, _ color: SIMD4<Float>, _ opacity: Double, _ side: Double) {
+        if opacity >= 0 { alpha = min(1, opacity) }
+        specks.append(.speck(x: x + origin.x, y: y + origin.y, size: side, alpha: alpha, color: color))
+    }
+
+    mutating func stroke(_ outline: Outline, _ color: SIMD4<Float>, width: Double) {
+        for stroke in outline.strokes {
+            for (a, b) in zip(stroke, stroke.dropFirst()) {
+                for step in 0..<4 {
+                    let p = a + (b - a) * (Double(step) / 4) + origin
+                    dots.append(.dot(x: p.x, y: p.y, radius: width / 2, alpha: 1, color: color))
+                }
+            }
+        }
+    }
+}
+
+/// The ring of stars, the bed, its quilt and the letter Z.
+struct Stardust {
+    /// A star of the ring that can come loose while the ring gathers or dissolves.
+    struct Loose {
+        let position: SIMD2<Double>
+        let color: SIMD4<Float>
+        let alpha: Double
+        let size: Double
+        let chance: Double
+    }
+
+    private(set) var clouds: [DustLayer] = []
+    private(set) var loose: [[Loose]] = [[], []]
+    private(set) var bed = DustLayer(width: 700, height: 390, density: 2, capacity: 40_000)
+    private(set) var quilt = DustLayer(width: 480, height: 240, density: 3, capacity: 20_050)
+    private(set) var zed = DustLayer(width: 64, height: 64, density: 3)
+
+    private var seed = Seed(8276)
+    private mutating func r() -> Double { seed.next() }
 
     /// Roughly normal around 0.
     private mutating func g() -> Double { r() + r() + r() + r() - 2 }
@@ -94,11 +126,10 @@ struct Stardust {
         makeZed()
     }
 
-    private mutating func makeCloud(_ index: Int) -> Layer {
+    private mutating func makeCloud(_ index: Int) -> DustLayer {
         let silver = rgb(0xdfdefc), cream = rgb(0xffebbc), violet = rgb(0xa9a5ff)
         let j = Double(index)
-        var layer = Layer(width: 1120, height: 1120, density: 1.6)
-        layer.specks.reserveCapacity(17_000)
+        var layer = DustLayer(width: 1120, height: 1120, density: 1.6, capacity: 17_000)
         for i in 0..<16_500 {
             let a = r() * 6.283
             var radius = 365 + 66 * cos(2 * a + 1.5 * j) + g() * (52 + 32 * sin(3 * a + j))
@@ -106,7 +137,12 @@ struct Stardust {
             let x = radius * cos(a), y = radius * sin(a)
             let side = 0.42 + 1.64 * pow(r(), 6)
             let opacity = (0.18 + 0.67 * r()) * (0.75 + 0.24 * cos(a * 4 + j))
-            layer.dot(x, y, i % 6 == 0 ? cream : silver, opacity, side)
+            let color = i % 6 == 0 ? cream : silver
+            layer.dot(x, y, color, opacity, side)
+            if i % 4 == 0 {
+                loose[index].append(Loose(position: [x, y], color: color, alpha: opacity, size: side,
+                                          chance: Double((i * 37) % 101) / 101))
+            }
             if side > 1.8 { layer.dot(x - 1, y - 1, violet, 0.1, 4) }
         }
         return layer
@@ -125,7 +161,6 @@ struct Stardust {
 
     private mutating func makeBed() {
         let gold = rgb(0xffd58a), ice = rgb(0xe2dcff), milk = rgb(0xfff6e4)
-        bed.specks.reserveCapacity(40_000)
         for i in 0..<22_000 {
             let u = r(), v = r()
             let x = -213 + 423 * u + v * 43
@@ -160,12 +195,6 @@ struct Stardust {
             let x = -183 + r() * 380
             bed.dot(x, -53 + r() * 124, gold, 0.92, 1.7)
         }
-        line(600, gold, opacity: 0.35) { t, _ in (-301 + 74 * t, 58) }
-        for x in [-295.0, -233.0] {
-            line(210, ice, opacity: 0.23) { t, _ in (x, 58 + 50 * t) }
-        }
-        line(600, gold, width: 3) { t, dust in (-264 + (t - 0.5) * 41, 35 + dust.g() * 12) }
-        line(270, milk) { t, _ in (-264, 37 + t * 19) }
     }
 
     private mutating func makeQuilt() {
@@ -174,18 +203,17 @@ struct Stardust {
             return exp(-d * d)
         }
         func ridge(_ x: Double) -> Double {
-            34 - 68 * bump(x, -49, 65) - 43 * bump(x, 47, 69) - 21 * bump(x, 119, 36)
+            38 - 82 * bump(x, -49, 69) - 47 * bump(x, 47, 74) - 24 * bump(x, 119, 40)
         }
-        let lavender = rgb(0xbfc5ff), pale = rgb(0xe4e0ff), hem = rgb(0xfff1d3)
-        quilt.specks.reserveCapacity(20_050)
-        for _ in 0..<16_800 {
+        let lavender = rgb(0xbfc5ff), pale = rgb(0xe4e0ff), hem = rgb(0xfff1d3), warm = rgb(0xffe6c5)
+        for i in 0..<16_800 {
             let x = -113 + r() * 286, v = r()
             let top = ridge(x), y = top + (49 - top) * v
             let fold = cos(x * 0.103 + v * 3 + sin(x * 0.08) * 1.8)
             let px = x + g() * 2, py = y + g() * 2
-            let shade = 0.12 + 0.14 * fold + 0.34 * pow(1 - v, 3)
+            let shade = 0.14 + 0.15 * fold + 0.38 * pow(1 - v, 3)
             let alpha = shade * r()
-            quilt.dot(px, py, lavender, alpha, 0.6 + r())
+            quilt.dot(px, py, i % 8 == 0 ? warm : lavender, alpha, 0.6 + r())
         }
         for _ in 0..<2400 {
             let x = r() * 276 - 108

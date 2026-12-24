@@ -60,7 +60,7 @@ struct ThoughtField: View {
     private func promise(age: TimeInterval) -> some View {
         let progress = age / 2.5
         if progress < 1 {
-            Text(session.saved.isStoredOnDevice ? "It can wait until tomorrow." : "Kept until you close the app.")
+            Text(session.saved.isStoredOnDevice ? "It can wait until tomorrow." : "Could not save for tomorrow.")
                 .font(.custom("Georgia-Italic", size: 21))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color(red: 1, green: 0.898, blue: 0.686))

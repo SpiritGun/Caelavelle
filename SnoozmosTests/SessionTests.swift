@@ -186,10 +186,60 @@ final class SessionTests: XCTestCase {
         pass(0.02, in: session)
         XCTAssertEqual(session.stage, .journey)
         XCTAssertEqual(session.journeyTime ?? -1, 0.01, accuracy: 1e-6)
-        pass(162.9, in: session)
-        XCTAssertEqual(session.stage, .journey)
-        pass(0.1, in: session)
+        XCTAssertNotNil(session.world)
+    }
+
+    /// From the last trail to black.
+    private func letGo(in session: Session) {
+        pass(Journey.lastTrail + Journey.ready + Farewell.begins + 0.1, in: session)
+        exhaleTwice(in: session)
+    }
+
+    private func exhaleTwice(in session: Session) {
+        XCTAssertEqual(session.farewell.stage, .awaitingFirst)
+        session.exhale()
+        XCTAssertEqual(session.farewell.stage, .releasing)
+        session.exhale()
+        XCTAssertEqual(session.farewell.stage, .releasing, "One breath cannot count twice")
+        pass(Farewell.releaseEnds + 0.1, in: session)
+        XCTAssertEqual(session.farewell.stage, .awaitingLast)
+        XCTAssertEqual(session.visibility, Farewell.Visibility(body: 0, ringRelease: 1, bodyRelease: 1))
+        session.exhale()
+        pass(4.4, in: session)
+        XCTAssertNotEqual(session.stage, .dark)
+        pass(0.2, in: session)
+    }
+
+    func testSilenceRestsAndABreathOrTouchCarriesOn() {
+        let session = sessionInJourney()
+        session.exhale()
+        XCTAssertEqual(session.farewell.stage, .resting, "Nothing to let go of yet")
+        pass(Journey.lastTrail + Journey.ready + Farewell.begins + 0.1, in: session)
+        pass(59, in: session)
+        XCTAssertFalse(session.isResting)
+        pass(1, in: session)
+        XCTAssertTrue(session.isResting)
+        let still = session.elapsed
+        now += 5000
+        XCTAssertEqual(session.elapsed, still)
+        session.stayAwake()
+        XCTAssertFalse(session.isResting)
+        pass(30, in: session)
+        XCTAssertFalse(session.isResting)
+        exhaleTwice(in: session)
         XCTAssertEqual(session.stage, .dark)
+    }
+
+    func testTheMorningPageLeavesTheNightFromAnywhere() {
+        let session = sessionInJourney()
+        pass(100, in: session)
+        session.returnToEntrance()
+        XCTAssertEqual(session.stage, .entrance)
+        XCTAssertNil(session.world)
+        XCTAssertNil(session.journeyTime)
+        session.enter()
+        pass(3.6, in: session)
+        XCTAssertEqual(session.thoughts.count, 3)
     }
 
     func testReleasingEverythingEarlyWaitsForAllThree() {
@@ -214,7 +264,7 @@ final class SessionTests: XCTestCase {
         now += 3600
         session.resume()
         session.advance()
-        XCTAssertEqual(session.stage, .dark, "A phone locked during the descent wakes to black, not a replay")
+        XCTAssertTrue(session.isResting, "A phone locked during the descent comes back to a still world, not a replay")
     }
 
     func testWakingResetsTheNightButKeepsSavedThoughts() {
@@ -223,7 +273,7 @@ final class SessionTests: XCTestCase {
         for thought in session.thoughts { session.release(thought.id) }
         session.wake()
         XCTAssertEqual(session.stage, .lastTrail, "Only black can be woken")
-        pass(170, in: session)
+        letGo(in: session)
         XCTAssertEqual(session.stage, .dark)
 
         session.wake()
@@ -247,11 +297,14 @@ final class SessionTests: XCTestCase {
         session.pressBegan(at: 0)
         session.pressEnded(at: 1)
         XCTAssertEqual(session.rescueShade, 0.68, accuracy: 1e-9)
-        pass(89.9, in: session)
+        pass(Rescue.ready + Farewell.begins - 0.1, in: session)
         XCTAssertEqual(session.stage, .rescue)
+        XCTAssertEqual(session.farewell.stage, .resting)
+        XCTAssertNotNil(session.world)
         XCTAssertTrue(session.thoughts.isEmpty)
         XCTAssertNil(session.journeyTime)
         pass(0.2, in: session)
+        exhaleTwice(in: session)
         XCTAssertEqual(session.stage, .dark)
         session.wake()
         pass(6, in: session)
@@ -280,5 +333,42 @@ final class SessionTests: XCTestCase {
         saved.add("still here")
         XCTAssertFalse(saved.isStoredOnDevice)
         XCTAssertEqual(saved.items.count, 1)
+    }
+
+    // MARK: Mornings
+
+    private func calendar(_ zone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: zone) ?? .current
+        return calendar
+    }
+
+    func testTheNextMorningFollowsLocalTimeAndClockChanges() {
+        let kolkata = calendar("Asia/Kolkata"), newYork = calendar("America/New_York")
+        func morning(_ text: String, _ calendar: Calendar) -> String {
+            let date = ISO8601DateFormatter().date(from: text) ?? .distantPast
+            let next = Morning.next(after: date, calendar: calendar)
+            XCTAssertEqual(calendar.component(.hour, from: next), 8)
+            return Morning.day(of: next, calendar: calendar)
+        }
+        XCTAssertEqual(morning("2026-12-24T23:00:00+05:30", kolkata), "2026-12-25")
+        XCTAssertEqual(morning("2026-12-25T03:00:00+05:30", kolkata), "2026-12-25", "3 AM belongs to the same morning")
+        XCTAssertEqual(morning("2026-12-25T08:00:01+05:30", kolkata), "2026-12-26")
+        XCTAssertEqual(morning("2026-03-07T23:00:00-05:00", newYork), "2026-03-08", "The night the clocks change")
+    }
+
+    func testOnlyThoughtsWhoseMorningHasComeAreDue() {
+        let kolkata = calendar("Asia/Kolkata")
+        var date = ISO8601DateFormatter().date(from: "2026-12-24T23:00:00+05:30") ?? .distantPast
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let saved = SavedThoughts(file: file, calendar: kolkata, date: { date })
+        saved.add("first")
+        date += 86_400
+        saved.add("second")
+        XCTAssertEqual(saved.due(on: "2026-12-25").map(\.text), ["first"])
+        date += 9 * 3600
+        XCTAssertEqual(saved.due(on: "2026-12-26").map(\.text), ["first", "second"], "Unfinished thoughts come back")
+        saved.clear(saved.items[0].id)
+        XCTAssertEqual(saved.due(on: "2026-12-26").map(\.text), ["second"])
     }
 }

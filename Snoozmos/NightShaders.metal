@@ -253,42 +253,222 @@ static float distanceToSegment(float2 p, float4 segment) {
     return length(p - segment.xy - along * t);
 }
 
-// Countdown digits. Each is prepared once as distances to its stroke, so it stays sharp
-// from a point of light to larger than the screen.
+static float4 premultiplied(float4 color) { return float4(color.rgb * color.a, color.a); }
 
-constant float numeralReach = 75.0;
-
-struct SegmentRange {
-    uint first;
-    uint count;
-};
-
-fragment float4 numeralDistance(Fragment in [[stage_in]],
-                                constant SegmentRange &range [[buffer(0)]],
-                                const device float4 *segments [[buffer(1)]]) {
-    float2 p = (float2(in.uv.x, 1.0 - in.uv.y) * 2.0 - 1.0) * numeralReach;
-    float nearest = 1000.0;
-    for (uint i = range.first; i < range.first + range.count; i++) {
-        nearest = min(nearest, distanceToSegment(p, segments[i]));
+/// A picture cut away along a soft vertical wave at shape.x, shape.y wide on both sides.
+/// Everything behind the wave shows when shape.z is 1, everything ahead of it when -1.
+fragment float4 sweptPictureFragment(Particle in [[stage_in]],
+                                     constant NightUniforms &u [[buffer(0)]],
+                                     texture2d<float> picture [[texture(0)]]) {
+    float x = saturate((in.position.x / u.scale - in.shape.x + in.shape.y) / (2.0 * in.shape.y));
+    float ahead;
+    if (x < 0.2) {
+        ahead = mix(0.0, 0.05, x / 0.2);
+    } else if (x < 0.52) {
+        ahead = mix(0.05, 0.5, (x - 0.2) / 0.32);
+    } else if (x < 0.82) {
+        ahead = mix(0.5, 0.95, (x - 0.52) / 0.3);
+    } else {
+        ahead = mix(0.95, 1.0, (x - 0.82) / 0.18);
     }
-    return float4(nearest, 0.0, 0.0, 1.0);
+    float shown = in.shape.z > 0.0 ? 1.0 - ahead : ahead;
+    return picture.sample(pictureSampler, in.local * 0.5 + 0.5) * (in.alpha * shown);
 }
 
-/// shape.x is the digit and shape.y the size of one unit in points.
-fragment float4 numeralFragment(Particle in [[stage_in]],
-                                constant NightUniforms &u [[buffer(0)]],
-                                texture2d_array<float> digits [[texture(0)]]) {
-    float distance = digits.sample(linearClamp, in.local * 0.5 + 0.5, uint(in.shape.x)).r;
-    float fromEdge = (distance - 2.5) * in.shape.y; // points outside the stroke
-    float stroke = saturate(0.5 - fromEdge * u.scale);
+/// A picture out of focus. shape.x is the blur radius as a share of the picture's width.
+fragment float4 softPictureFragment(Particle in [[stage_in]],
+                                    texture2d<float> picture [[texture(0)]]) {
+    float2 size = float2(picture.get_width(), picture.get_height());
+    float radius = in.shape.x * size.x;
+    float4 sum = float4(0.0);
+    float weight = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float r = 2.0 * sqrt((float(i) + 0.5) / 16.0);
+        float angle = float(i) * 2.39996;
+        float2 offset = float2(cos(angle), sin(angle)) * r * radius / size;
+        float w = exp(-r * r * 0.5);
+        sum += picture.sample(pictureSampler, in.local * 0.5 + 0.5 + offset, level(log2(max(1.0, radius * 0.7)))) * w;
+        weight += w;
+    }
+    return sum * (in.alpha / weight);
+}
 
-    // The prototype's soft shadow: 40% orange, blurred by 2.5 points.
-    float thickness = min(1.0, 5.0 * in.shape.y / 6.3);
-    float glow = 0.4 * thickness / (1.0 + exp(fromEdge * 0.68));
-    glow *= 1.0 - smoothstep(0.8, 1.0, max(abs(in.local.x), abs(in.local.y)));
+// Swarms. The lights of each are prepared once; these functions place them at one moment.
 
-    float3 color = mix(float3(1.0, 0.612, 0.259) * glow, in.color.rgb, stroke);
-    return float4(color, mix(glow, 1.0, stroke)) * in.alpha;
+/// Matches `Grain` in Grains.swift, which says what each value means.
+struct Grain {
+    float4 a;
+    float4 b;
+    float4 c;
+    float4 d;
+};
+
+/// Matches `Motion` in Grains.swift.
+struct Motion {
+    float2 middle;
+    float2 stretch;
+    float front;
+    float feather;
+    float tail;
+    float direction;
+    float turn;
+    float size;
+    float alpha;
+    float progress;
+    float time;
+    float morph;
+    float from;
+    float to;
+    float isStill;
+    float unused;
+};
+
+/// A countdown number whose points pass at slightly different depths.
+vertex Particle numberVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                             constant NightUniforms &u [[buffer(0)]],
+                             const device Grain *grains [[buffer(1)]],
+                             constant Motion &m [[buffer(2)]]) {
+    Grain g = grains[instance];
+    float scale = m.isStill > 0.5 ? m.size : m.size / max(0.32, 1.0 + g.a.z * m.progress * 3.0);
+    float radius = clamp(g.a.w * scale, 0.23, 9.0);
+    float alpha = m.alpha * (0.45 + 0.55 * g.b.y);
+    float4 color = g.b.x > 0.82 ? float4(1.0, 0.941, 0.808, 1.0)
+                 : g.b.x > 0.47 ? float4(1.0, 0.816, 0.545, 1.0) : float4(0.890, 0.690, 0.471, 1.0);
+    if (g.b.z > 0.5) {
+        alpha *= radius > 1.0 ? 0.2 : 0.0;
+        radius *= 2.1;
+        color = float4(0.969, 0.725, 0.384, 1.0);
+    }
+    return makeParticle(id, makeDot(m.middle + g.a.xy * scale, radius, alpha, color), u);
+}
+
+constant float3 phraseColors[6] = {
+    float3(1.0, 0.902, 0.710), float3(0.886, 0.863, 1.0), float3(1.0, 0.957, 0.875),
+    float3(0.710, 0.824, 0.949), float3(0.729, 0.835, 0.722), float3(0.847, 0.851, 0.604)
+};
+
+struct PhraseStar {
+    float2 center;
+    float size;
+    float alpha;
+    float beat;
+    float resolve; // 0 for a distant grain, 1 for a light seen up close
+};
+
+static float2 phraseHome(Grain g, float index) {
+    return index < 0.5 ? g.a.xy : index < 1.5 ? g.a.zw : g.b.xy;
+}
+
+static PhraseStar phraseStar(Grain g, Motion m) {
+    bool still = m.isStill > 0.5;
+    float z = 1.0 - m.time / 34.5 + g.c.x;
+    float scale = still ? m.size * 0.72 : m.size * 0.36 / max(z, 0.016);
+    float settle = still ? 1.0 : eased((m.time - 0.28 - g.c.w * 0.72) / 3.0);
+    float2 home = mix(phraseHome(g, m.from), phraseHome(g, m.to), m.morph);
+    float2 offset = mix(g.c.yz, home, settle) * scale;
+
+    PhraseStar star;
+    star.center = m.middle + offset;
+    star.size = clamp(g.b.z * scale / 280.0, 0.56, 26.0);
+    star.beat = still ? 0.7 : 0.5 + 0.5 * sin(m.time * M_PI_F / 3.6 + g.d.x);
+    star.alpha = g.b.w * eased((m.time - g.c.w * 2.5) / 1.3) * (0.62 + 0.38 * star.beat) * (0.85 + 0.15 * g.d.z);
+    if (still) { star.alpha *= 1.0 - eased((m.time - 33.0) / 3.0); }
+    star.resolve = eased((star.size - 0.65) / 1.4);
+
+    // Behind the viewer or outside the screen.
+    bool passed = !still && z <= 0.016;
+    bool outside = abs(offset.x) > m.stretch.x + star.size * 4.0 || abs(offset.y) > m.stretch.y + star.size * 4.0;
+    if (passed || outside) { star.alpha = 0.0; }
+    return star;
+}
+
+/// Zero-sized when invisible, so that hidden lights cost nothing to fill.
+static Particle makeSquare(uint id, float2 center, float reach, float alpha, float4 color, float4 shape,
+                           constant NightUniforms &u) {
+    Sprite square;
+    float side = alpha > 0.0 ? reach : 0.0;
+    square.center = center;
+    square.axisX = float2(side, 0.0);
+    square.axisY = float2(0.0, side);
+    square.alpha = alpha;
+    square.unused = 0.0;
+    square.color = color;
+    square.shape = shape;
+    return makeParticle(id, square, u);
+}
+
+vertex Particle phraseGrainVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                                  constant NightUniforms &u [[buffer(0)]],
+                                  const device Grain *grains [[buffer(1)]],
+                                  constant Motion &m [[buffer(2)]]) {
+    Grain g = grains[instance];
+    PhraseStar star = phraseStar(g, m);
+    float halfSide = star.size * 0.5;
+    return makeSquare(id, star.center, halfSide + 1.0, star.alpha * (1.0 - star.resolve),
+                      float4(phraseColors[int(g.d.y)], 1.0), float4(halfSide, halfSide + 1.0, 0.0, 0.0), u);
+}
+
+vertex Particle phraseLightVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                                  constant NightUniforms &u [[buffer(0)]],
+                                  const device Grain *grains [[buffer(1)]],
+                                  constant Motion &m [[buffer(2)]]) {
+    Grain g = grains[instance];
+    PhraseStar star = phraseStar(g, m);
+    float strength = star.resolve > 0.0 || instance % 9 == 0 ? star.resolve + (1.0 - star.resolve) * 0.24 : 0.0;
+    return makeSquare(id, star.center, star.size * (4.6 + 1.2 * star.beat) * 0.5, star.alpha * strength,
+                      float4(phraseColors[int(g.d.y)], 1.0), float4(0.0), u);
+}
+
+/// A bright core that melts into its own color.
+fragment float4 phraseLightFragment(Particle in [[stage_in]]) {
+    float d = length(in.local);
+    float3 tint = in.color.rgb;
+    float4 color;
+    if (d < 0.055) {
+        color = mix(float4(1.0), float4(1.0, 0.976, 0.929, 1.0), d / 0.055);
+    } else if (d < 0.13) {
+        color = mix(float4(1.0, 0.976, 0.929, 1.0), float4(tint, 0.851), (d - 0.055) / 0.075);
+    } else if (d < 0.24) {
+        color = float4(tint, mix(0.851, 0.396, (d - 0.13) / 0.11));
+    } else if (d < 0.48) {
+        color = float4(tint, mix(0.396, 0.133, (d - 0.24) / 0.24));
+    } else if (d < 0.76) {
+        color = float4(tint, mix(0.133, 0.031, (d - 0.48) / 0.28));
+    } else {
+        color = float4(tint, mix(0.031, 0.0, saturate((d - 0.76) / 0.24)));
+    }
+    return premultiplied(color) * in.alpha;
+}
+
+/// The sleeper's own points, floating into place.
+vertex Particle arrivalVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                              constant NightUniforms &u [[buffer(0)]],
+                              const device Grain *grains [[buffer(1)]],
+                              constant Motion &m [[buffer(2)]]) {
+    Grain g = grains[instance];
+    float q = eased((m.progress - g.b.z) / (1.0 - g.b.z));
+    float spread = 1.0 - q;
+    float2 center = m.middle + float2(g.a.x * (1.0 + 0.045 * spread) + g.a.z * 1.8 * spread,
+                                      g.a.y + (g.a.w - 15.0) * 1.65 * spread);
+    float radius = max(0.23, g.b.y * (1.0 + 0.8 * spread));
+    return makeParticle(id, makeDot(center, radius, g.b.x * m.alpha * (0.55 + 0.45 * q), g.c), u);
+}
+
+/// Stars of the ring that come loose at the edge of the wave.
+vertex Particle ringVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                           constant NightUniforms &u [[buffer(0)]],
+                           const device Grain *grains [[buffer(1)]],
+                           constant Motion &m [[buffer(2)]]) {
+    Grain g = grains[instance];
+    float c = cos(m.turn), s = sin(m.turn);
+    float2 home = float2(g.a.x * c - g.a.y * s, g.a.x * s + g.a.y * c) * m.stretch;
+    float x = ((home.x - m.front) * m.direction + m.feather * 0.24) / m.tail;
+    float q = eased(x);
+    float2 drift = float2((9.0 + 20.0 * g.b.x) * q, -(8.0 + 22.0 * (1.0 - g.b.x)) * q);
+    float alpha = x > 0.0 && x < 1.0 ? g.a.z * m.alpha * eased(x / 0.22) * (1.0 - eased((x - 0.30) / 0.70)) : 0.0;
+    float radius = max(0.35, g.a.w * m.size * (0.76 + 0.24 * (1.0 - q)));
+    return makeSquare(id, m.middle + home - drift * m.direction, radius + 1.0, alpha, g.c,
+                      float4(radius, radius + 1.0, 0.0, 0.0), u);
 }
 
 /// The dark hint of a head with one closed eyelid, baked into the bed.

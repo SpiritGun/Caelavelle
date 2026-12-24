@@ -75,7 +75,7 @@ final class NightUITests: XCTestCase {
         capture("thoughts")
 
         element("Call mum").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Morning view · 1"].waitForExistence(timeout: 3), "Holding saves")
+        XCTAssertTrue(element("Call mum").waitForNonExistence(withTimeout: 3))
         for thought in ["Tomorrow", "Can I?", "Less time"] { element(thought).tap() }
         XCTAssertTrue(field.waitForNonExistence(withTimeout: 4))
         sleep(4)
@@ -83,20 +83,37 @@ final class NightUITests: XCTestCase {
     }
 
     func testRest() {
-        launch("-journeyTime", "48")
+        launch("-journeyTime", "80")
         sleep(4)
         capture("rest")
     }
 
-    func testBlackReturnsToTheTitle() {
-        launch("-journeyTime", "161")
+    func testTwoBreathsLeadToBlackAndBackToTheTitle() {
+        launch("-journeyTime", "126")
+        let exhale = element("exhale")
+        XCTAssertTrue(exhale.waitForExistence(timeout: 10))
+        capture("farewell")
+        exhale.tap()
+        XCTAssertTrue(exhale.waitForNonExistence(withTimeout: 5))
+        XCTAssertTrue(exhale.waitForExistence(timeout: 20))
+        capture("lamp")
+        exhale.tap()
         let black = element("return")
-        XCTAssertTrue(black.waitForExistence(timeout: 15))
-        capture("black")
+        XCTAssertTrue(black.waitForExistence(timeout: 10))
         black.tap()
         XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
-        word.tap()
-        XCTAssertTrue(element("Tomorrow").waitForExistence(timeout: 8))
+    }
+
+    func testSoundsOpenAndClose() {
+        launch()
+        XCTAssertTrue(element("sounds").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'morning'")).firstMatch.exists)
+        element("sounds").tap()
+        XCTAssertTrue(element("use-for-journey").waitForExistence(timeout: 5))
+        sleep(1)
+        capture("sounds")
+        element("use-for-journey").tap()
+        XCTAssertTrue(element("use-for-journey").waitForNonExistence(withTimeout: 5))
     }
 
     func testHoldTakesTheQuietPath() {

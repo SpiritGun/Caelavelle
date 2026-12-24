@@ -15,42 +15,56 @@ final class JourneyTests: XCTestCase {
         }
         XCTAssertNil(Journey.numeral(at: 30))
         XCTAssertNil(Journey.numeral(at: -0.1))
-        XCTAssertTrue(scene().journey(at: 30.5).contains { $0.ink == .numeral }, "Zero recedes after one")
-        XCTAssertFalse(scene().journey(at: 32).contains { $0.ink == .numeral })
+        XCTAssertTrue(scene().journey(at: 30.5).contains { $0.ink == .number(0) }, "Zero recedes after one")
+        XCTAssertFalse(scene().journey(at: 32).contains { $0.ink == .number(0) })
     }
 
-    func testCueWordsAtEachBoundary() {
-        for (time, isInhale) in [(48.0, true), (50, true), (52, false), (55, false), (60, true), (65, false)] {
-            XCTAssertEqual(Journey.cue(at: time)?.isInhale, isInhale, "\(time)")
+    func testTwoGuidedBreathsThenNoMoreWords() {
+        for (time, isInhale) in [(0.0, true), (5.9, true), (6, false), (13.9, false), (18, true), (24, false), (31.9, false)] {
+            XCTAssertEqual(Breath.state(at: time).cue?.isInhale, isInhale, "\(time)")
         }
-        for time in [47.9, 68, 81, 86, 145] { XCTAssertNil(Journey.cue(at: time), "\(time)") }
+        for time in [14.0, 17.9, 32, 40, 300] { XCTAssertNil(Breath.state(at: time).cue, "\(time)") }
+        XCTAssertEqual(Breath.state(at: 3).level, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(Breath.state(at: 6).level, 1)
+        XCTAssertEqual(Breath.state(at: 16).level, 0)
+        XCTAssertEqual(Breath.state(at: 38).level, 1, "Breathing goes on without words")
     }
 
-    func testBreathFollowsFourInSixOut() {
-        XCTAssertEqual(Breath.level(at: 0), 0)
-        XCTAssertEqual(Breath.level(at: 2), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(Breath.level(at: 4), 1)
-        XCTAssertEqual(Breath.level(at: 7), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(Breath.level(at: 10), 0)
-        XCTAssertEqual(Breath.level(at: -5), 0)
+    func testPhrasesThenRingThenSleeper() {
+        XCTAssertFalse(scene().journey(at: 33.9).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 50).contains { $0.ink == .phraseGrains })
+        XCTAssertFalse(scene().journey(at: 70).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 73).contains { $0.ink == .sweptPicture(.cloudA) })
+        XCTAssertFalse(scene().journey(at: 73).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 78).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 84).contains { $0.ink == .picture(.quilt) })
+        XCTAssertTrue(scene().rescue(at: 31, shade: 0.5).contains { $0.ink == .picture(.quilt) })
     }
 
-    func testDigitsTravelStraightThroughTheCenter() {
-        for size in screens {
-            var last: Float = 0
-            for step in 0..<30 {
-                guard let digit = scene(size).journey(at: 6 + Double(step) * 0.1).first?.sprites.first else { return XCTFail("No digit") }
-                XCTAssertEqual(digit.center.x, Float(size.width / 2), accuracy: 0.01)
-                XCTAssertEqual(digit.center.y, Float(size.height / 2), accuracy: 0.01)
-                XCTAssertGreaterThan(digit.axisX.x, last)
-                last = digit.axisX.x
+    func testTheLampOutlivesTheSleeperAndNeverMoves() {
+        for world in World.allCases {
+            var scene = scene()
+            scene.world = world
+            func lamp(_ visibility: Farewell.Visibility) -> Sprite? {
+                scene.journey(at: 140, visibility: visibility).first { $0.ink == .brightPicture(.lamp) }?.sprites.first
             }
+            let gone = Farewell.Visibility(body: 0, ringRelease: 1, bodyRelease: 1)
+            XCTAssertEqual(lamp(.init()), lamp(gone), world.name)
+            XCTAssertFalse(scene.journey(at: 140, visibility: gone).contains { $0.ink == .picture(.zed) })
+            let black = Farewell.Visibility(body: 0, lamp: 0, ringRelease: 1, bodyRelease: 1)
+            XCTAssertTrue(scene.journey(at: 140, visibility: black).allSatisfy { $0.ink == .fill })
+        }
+    }
+
+    func testWorldsNeverRepeatImmediately() {
+        for last in World.allCases {
+            for _ in 0..<60 { XCTAssertNotEqual(World.random(after: last), last) }
         }
     }
 
     func testReduceMotionKeepsDigitsStill() {
-        let early = scene(reduceMotion: true).journey(at: 0.5).first?.sprites.first?.axisX
-        let late = scene(reduceMotion: true).journey(at: 2.5).first?.sprites.first?.axisX
+        let early = scene(reduceMotion: true).journey(at: 0.5).first?.motion.size
+        let late = scene(reduceMotion: true).journey(at: 2.5).first?.motion.size
         XCTAssertEqual(early, late)
     }
 
@@ -58,7 +72,7 @@ final class JourneyTests: XCTestCase {
         func quilt(at time: TimeInterval) -> Sprite? {
             scene().journey(at: time).first { $0.ink == .picture(.quilt) }?.sprites.first
         }
-        guard let low = quilt(at: 68), let high = quilt(at: 72) else { return XCTFail("No quilt") }
+        guard let low = quilt(at: 83), let high = quilt(at: 89) else { return XCTFail("No quilt") }
         XCTAssertGreaterThan(high.axisY.y, low.axisY.y * 1.09)
     }
 
@@ -66,10 +80,10 @@ final class JourneyTests: XCTestCase {
         for size in screens {
             for reduceMotion in [false, true] {
                 let scene = scene(size, reduceMotion: reduceMotion)
-                for step in 0...1700 {
-                    let time = Double(step) * 0.1
-                    var strokes = scene.journey(at: time)
-                    if time <= 90 { strokes += scene.rescue(at: time, shade: 0.5) }
+                for step in 0...520 {
+                    let time = Double(step) * 0.3
+                    var strokes = scene.journey(at: time, visibility: Farewell(stage: .releasing, since: 130).visibility(at: time))
+                    strokes += scene.rescue(at: time, shade: 0.5)
                     if time <= 3.3 { strokes += scene.trail(from: CGPoint(x: 100, y: 200), age: time) }
                     for sprite in strokes.flatMap(\.sprites) {
                         let values = [sprite.center.x, sprite.center.y, sprite.axisX.x, sprite.axisY.y, sprite.alpha]
@@ -79,12 +93,6 @@ final class JourneyTests: XCTestCase {
                 }
             }
         }
-    }
-
-    func testTheNightEndsInFullBlack() {
-        let last = scene().journey(at: Journey.ends).last
-        XCTAssertEqual(last?.ink, .fill)
-        XCTAssertEqual(last?.sprites.first?.alpha, 1)
     }
 
     func testThoughtsStayOnScreenWhileTheyWander() {
@@ -109,42 +117,74 @@ final class JourneyTests: XCTestCase {
         XCTAssertEqual(first.zed.specks.count, 1050)
         XCTAssertEqual(first.quilt.specks.count, 20_050)
         XCTAssertGreaterThanOrEqual(first.clouds[0].specks.count, 16_500)
+        XCTAssertEqual(first.loose[0].count, 4125)
     }
 
-    func testNumeralStrokesStayInsideTheirSquare() {
-        XCTAssertEqual(Numerals.segments.count, 10)
-        for strokes in Numerals.segments {
-            XCTAssertFalse(strokes.isEmpty)
-            for segment in strokes {
-                for value in [segment.x, segment.y, segment.z, segment.w] { XCTAssertLessThan(abs(value), 60) }
-            }
+    func testEveryWorldAndNumberIsDrawn() {
+        for world in World.allCases where world != .cozyBed {
+            XCTAssertGreaterThan(WorldDust.scenery(of: world)?.specks.count ?? 0, 8000, world.name)
         }
+        XCTAssertNil(WorldDust.scenery(of: .cozyBed))
+        XCTAssertGreaterThan(WorldDust.sleeper().specks.count, 1000)
+        XCTAssertGreaterThan(WorldDust.blanket().specks.count, 1000)
+        for number in 0...10 { XCTAssertGreaterThan(NumberCloud.grains(for: number).count, 300, "\(number)") }
+    }
+
+    func testPhrasesFillTheirLetters() {
+        var page = [UInt8](repeating: 0, count: PhraseCloud.width * PhraseCloud.height)
+        for y in 100..<200 { for x in 400..<800 { page[y * PhraseCloud.width + x] = 255 } }
+        let grains = PhraseCloud.grains(coverage: [page, page, page], span: 400)
+        XCTAssertEqual(grains.count, PhraseCloud.count)
+        XCTAssertTrue(grains.allSatisfy { abs($0.a.x) < 0.51 && abs($0.a.y) < 0.14 })
     }
 
     // MARK: Sound
 
-    func testSoundFadesInHoldsAndEndsOnTime() {
-        let envelope = SoundEnvelope(startsAt: 0, endsAt: 600)
-        XCTAssertEqual(envelope.level(at: 0), 0)
-        XCTAssertEqual(envelope.level(at: 1.3), 0.325, accuracy: 1e-9)
-        XCTAssertEqual(envelope.level(at: 300), 0.65)
-        XCTAssertEqual(envelope.level(at: 595), 0.325, accuracy: 1e-9)
-        XCTAssertEqual(envelope.level(at: 600), 0)
-        XCTAssertEqual(envelope.level(at: 9000), 0)
+    func testThereAreEighteenSoundsAndEachIsKnown() {
+        XCTAssertEqual(Sound.all.count, 18)
+        XCTAssertEqual(Set(Sound.all.map(\.file)).count, 18)
+        XCTAssertEqual(Sound.Group.allCases.map { group in Sound.all.filter { $0.group == group }.count }, [5, 8, 5])
+        XCTAssertEqual(Sound.landing.id, "veil")
+        XCTAssertEqual(Sound.defaultJourney.id, "safe")
     }
 
-    func testStoppingFadesFromTheCurrentLevel() {
-        let stopping = SoundEnvelope(startsAt: 0, endsAt: 600).stopping(at: 1.3)
-        XCTAssertEqual(stopping.level(at: 1.3), 0.325, accuracy: 1e-9)
-        XCTAssertEqual(stopping.level(at: 3.8), 0, accuracy: 1e-9)
+    #if os(iOS)
+    func testEverySoundIsInTheApp() {
+        for sound in Sound.all { XCTAssertNotNil(Bundle.main.url(forResource: sound.file, withExtension: sound.type), sound.file) }
+    }
+    #endif
+
+    func testTimerFadesOverItsLastTwelveSeconds() {
+        let envelope = SoundEnvelope.playing(from: 0, fadeIn: 2, minutes: 15)
+        XCTAssertEqual(envelope.level(at: 1), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(envelope.level(at: 888), 1, accuracy: 1e-9)
+        XCTAssertEqual(envelope.level(at: 894), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(envelope.level(at: 900), 0)
+        XCTAssertEqual(SoundEnvelope.playing(from: 0, fadeIn: 2, minutes: nil).level(at: 90_000), 1)
     }
 
-    func testMusicBreathesWithTheBlanket() {
-        XCTAssertEqual(BreathTone.journey(at: 0), .open)
-        XCTAssertEqual(BreathTone.journey(at: 58).gain, 0.5, accuracy: 1e-9)
-        XCTAssertEqual(BreathTone.journey(at: 58).cutoff, 390, accuracy: 1e-6)
-        XCTAssertEqual(BreathTone.journey(at: 62).gain, 1, accuracy: 1e-9)
-        XCTAssertEqual(BreathTone.journey(at: 62).cutoff, 1850, accuracy: 1e-6)
-        XCTAssertEqual(BreathTone.journey(at: 400).gain, 0.6, accuracy: 1e-9)
+    func testStoppingFadesFromTheCurrentLevelAndNeverExtendsATimer() {
+        let playing = SoundEnvelope.playing(from: 0, fadeIn: 2, minutes: 15)
+        let stopping = playing.stopping(at: 1, over: 2)
+        XCTAssertEqual(stopping.level(at: 1), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(stopping.level(at: 2), 0.25, accuracy: 1e-9)
+        XCTAssertEqual(stopping.level(at: 3), 0)
+        XCTAssertEqual(playing.stopping(at: 899, over: 5).endsAt, 900)
+    }
+
+    // MARK: Breath
+
+    func testOnlyALongEnoughBreathAfterQuietCounts() {
+        var detector = BreathDetector()
+        func hear(_ loudness: Double, for seconds: Double) -> Int {
+            (0..<Int(seconds / 0.02)).filter { _ in detector.hear(loudness, for: 0.02) }.count
+        }
+        XCTAssertEqual(hear(0.05, for: 0.9), 0, "Still learning how quiet the room is")
+        detector = BreathDetector()
+        XCTAssertEqual(hear(0.003, for: 2), 0)
+        XCTAssertEqual(hear(0.05, for: 0.3), 0, "Too short")
+        XCTAssertEqual(hear(0.003, for: 0.5), 0)
+        XCTAssertEqual(hear(0.05, for: 3), 1, "One breath counts once")
+        XCTAssertEqual(hear(0.003, for: 0.5) + hear(0.05, for: 1), 1)
     }
 }

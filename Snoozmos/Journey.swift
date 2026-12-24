@@ -8,11 +8,35 @@ func ease(_ x: Double) -> Double {
     return x * x * (3 - 2 * x)
 }
 
+/// The breath of the sleeper, the lamp and the lights, measured from the finished world.
 enum Breath {
-    /// Four seconds in, six seconds out, from 0 (empty) to 1 (full).
-    static func level(at time: TimeInterval) -> Double {
-        let phase = max(0, time).truncatingRemainder(dividingBy: 10)
-        return phase < 4 ? ease(phase / 4) : 1 - ease((phase - 4) / 6)
+    static let inhale: TimeInterval = 6
+    static let exhale: TimeInterval = 8
+    static let pause: TimeInterval = 4
+    /// Two guided breaths with a pause between them.
+    static let guided = 2 * (inhale + exhale) + pause
+
+    struct Cue: Equatable {
+        let isInhale: Bool
+        let progress: Double
+    }
+
+    /// Fullness from 0 to 1, with the word to show while breathing is guided.
+    static func state(at time: TimeInterval) -> (level: Double, cue: Cue?) {
+        let time = max(0, time), cycle = inhale + exhale
+        if time >= cycle, time < cycle + pause { return (0, nil) }
+        let isGuided = time < guided
+        var phase = time
+        if !isGuided {
+            phase = (time - guided).truncatingRemainder(dividingBy: cycle)
+        } else if time >= cycle + pause {
+            phase = time - cycle - pause
+        }
+        if phase < inhale {
+            return (ease(phase / inhale), isGuided ? Cue(isInhale: true, progress: phase / inhale) : nil)
+        }
+        let out = (phase - inhale) / exhale
+        return (1 - ease(out), isGuided ? Cue(isInhale: false, progress: out) : nil)
     }
 }
 
@@ -33,36 +57,92 @@ enum Passage {
     static func controlsAppear(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0.35 : 3.54 }
 }
 
+/// How a dream world gathers: first the ring of stars, then the sleeper.
+enum Formation {
+    static let ring: TimeInterval = 6.5
+    static let body: TimeInterval = 6.5
+    static let total = ring + body
+
+    /// `ring` is eased, `body` is linear because each of its points eases on its own.
+    static func progress(at t: TimeInterval, start: TimeInterval) -> (ring: Double, body: Double) {
+        (ease((t - start) / ring), min(1, max(0, (t - start - ring) / body)))
+    }
+}
+
 /// The descent into rest, measured from the moment the last trail has faded.
 enum Journey {
     static let lastTrail: TimeInterval = 2.7
     static let countdownEnds: TimeInterval = 30
     static let fieldGone: TimeInterval = 39
-    static let breathingBegins: TimeInterval = 48
-    static let cuesEnd: TimeInterval = 68
-    static let ends: TimeInterval = 163
+    static let wordsBegin: TimeInterval = 34
+    static let arrival: TimeInterval = 70
+    static let ready = arrival + Formation.total
 
     static func numeral(at t: TimeInterval) -> (value: Int, progress: Double)? {
         guard t >= 0, t < countdownEnds else { return nil }
         let pass = (t / 3).rounded(.down)
         return (10 - Int(pass), t / 3 - pass)
     }
+}
 
-    static func cue(at t: TimeInterval) -> (isInhale: Bool, progress: Double)? {
-        guard t >= breathingBegins, t < cuesEnd else { return nil }
-        let phase = (t - breathingBegins).truncatingRemainder(dividingBy: 10)
-        return phase < 4 ? (true, phase / 4) : (false, (phase - 4) / 6)
+/// Three phrases made of one constellation, measured from its first light.
+enum Affirmation {
+    /// Which phrases are visible, and how far the stars have moved from one to the other.
+    static func phase(at t: TimeInterval) -> (from: Int, to: Int, morph: Double) {
+        if t < 5.8 { return (0, 0, 0) }
+        if t < 10.2 { return (0, 1, ease((t - 5.8) / 4.4)) }
+        if t < 14.2 { return (1, 1, 0) }
+        if t < 19 { return (1, 2, ease((t - 14.2) / 4.8)) }
+        return (2, 2, 0)
     }
-
-    /// 1 while the bed is lit, 0 at full black.
-    static func light(at t: TimeInterval) -> Double { 1 - ease((t - 148) / 15) }
 }
 
 /// The quiet path for waking in the small hours, measured from releasing the hold.
 enum Rescue {
     static let titleGone: TimeInterval = 10
-    static let ends: TimeInterval = 90
-    static let soundEnds: TimeInterval = 180
+    static let arrival: TimeInterval = 17
+    static let ready = arrival + Formation.total
+}
+
+/// Letting go of the world in two gentle steps.
+struct Farewell: Equatable {
+    enum Stage { case resting, awaitingFirst, releasing, awaitingLast, fading }
+
+    /// Quiet rest after the guided breaths, before the first prompt.
+    static let begins = Breath.guided + 12
+    static let ringRelease: TimeInterval = 8
+    static let bodyRelease: TimeInterval = 3.65
+    static let releaseEnds = ringRelease + bodyRelease + 0.5
+    static let fadeEnds: TimeInterval = 4.5
+    static let soundFade: TimeInterval = 4.3
+    /// Without an answer for this long, drawing stops and the phone may lock.
+    static let patience: TimeInterval = 60
+
+    var stage = Stage.resting
+    var since: TimeInterval = 0
+
+    var isWaiting: Bool { stage == .awaitingFirst || stage == .awaitingLast }
+
+    struct Visibility: Equatable {
+        var body = 1.0, lamp = 1.0
+        /// How much of the ring has gone, and how far the sleeper has drifted away.
+        var ringRelease = 0.0, bodyRelease = 0.0
+    }
+
+    func visibility(at now: TimeInterval) -> Visibility {
+        let t = max(0, now - since)
+        switch stage {
+        case .resting, .awaitingFirst:
+            return Visibility()
+        case .releasing:
+            let gone = ease((t - Self.ringRelease) / Self.bodyRelease)
+            return Visibility(body: 1 - gone, ringRelease: ease(t / Self.ringRelease), bodyRelease: gone)
+        case .awaitingLast:
+            return Visibility(body: 0, ringRelease: 1, bodyRelease: 1)
+        case .fading:
+            return Visibility(body: 0, lamp: 1 - ease(t / 3.6), ringRelease: 1, bodyRelease: 1)
+        }
+    }
 }
 
 /// The return from black to the title.

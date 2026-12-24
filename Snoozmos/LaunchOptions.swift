@@ -4,11 +4,13 @@ import Foundation
 ///
 ///     -entranceTime 5    hold the entrance light at 5 seconds
 ///     -journeyTime 48    start inside the descent, 48 seconds after the countdown began
+///     -world 8           the world to end in, by its number in `World`
 ///     -freshStart        ignore thoughts saved earlier, and save none
 enum LaunchOptions {
     #if DEBUG
     static let entranceTime = number(after: "-entranceTime")
     static let journeyTime = number(after: "-journeyTime")
+    static let world = number(after: "-world").flatMap { World(rawValue: Int($0)) }
     static let isFreshStart = ProcessInfo.processInfo.arguments.contains("-freshStart")
 
     private static func number(after flag: String) -> Double? {
@@ -18,5 +20,6 @@ enum LaunchOptions {
     }
     #else
     static let entranceTime: Double? = nil
+    static let isFreshStart = false
     #endif
 }

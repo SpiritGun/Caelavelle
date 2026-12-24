@@ -1,5 +1,14 @@
 # Acceptance checklist
 
+> **Dream Worlds update.** Where this file disagrees with the list below, the list wins.
+> - Entrance: SLEEP and one breathing sound wave, which opens the Sounds room (18 tracks). No other controls.
+> - Journey: release or hold thoughts, 10 to 1 in stardust, three phrases, then one of six worlds (never the same twice in a row).
+> - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
+> - The microphone is optional, is asked for only when the viewer turns it on, and measures loudness only. Nothing is recorded, stored or sent.
+> - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
+> - Music: `Snoozmos/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
+> - One scheme, one build, no external packages, no web view.
+
 Record the build, simulator or device, OS, pass/fail and remaining gaps. Use a debug-only clock to sample each boundary, plus at least one real-time run. Never label a simulation as a physical-device test.
 
 ## Simulator and unit checks

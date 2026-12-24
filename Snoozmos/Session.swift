@@ -34,7 +34,7 @@ final class Session {
     enum Stage: Equatable {
         case entrance, entering, thoughts, lastTrail, journey, dark, rescue, waking
 
-        /// The two passive sequences. The screen must not lock while they play.
+        /// The sequences that carry on by themselves. The screen must not lock while they play.
         var isPassive: Bool { self == .lastTrail || self == .journey || self == .rescue }
     }
 
@@ -51,11 +51,17 @@ final class Session {
     private(set) var farewells: [(thought: Thought, leftAt: TimeInterval)] = []
     private(set) var savedLights: [Departure] = []
     private(set) var pressedThought: Thought.ID?
+    /// Where tonight ends. Chosen once, when the title is left.
+    private(set) var world: World?
+    private(set) var farewell = Farewell()
+    /// True after a long silence: nothing moves and the phone may lock until the viewer returns.
+    private(set) var isResting = false
     @ObservationIgnored private(set) var trails: [Departure] = []
 
     let saved: SavedThoughts
     @ObservationIgnored var reduceMotion = false
 
+    @ObservationIgnored private let chooseWorld: () -> World
     @ObservationIgnored private var timeline: Timeline
     @ObservationIgnored private var titlePressedAt: TimeInterval?
     @ObservationIgnored private var thoughtPressedAt: TimeInterval = 0
@@ -67,7 +73,8 @@ final class Session {
     /// How dark the hold had already made the sky when the rescue began.
     @ObservationIgnored private(set) var rescueShade = 0.0
 
-    init(clock: @escaping Timeline.Clock, saved: SavedThoughts) {
+    init(clock: @escaping Timeline.Clock, saved: SavedThoughts, chooseWorld: @escaping () -> World = { World.next() }) {
+        self.chooseWorld = chooseWorld
         timeline = Timeline(clock: clock)
         self.saved = saved
     }
@@ -80,6 +87,13 @@ final class Session {
     /// Seconds since the countdown began. Negative while the last trail falls.
     var journeyTime: TimeInterval? { journeyStartsAt.map { elapsed - $0 } }
     var rescueTime: TimeInterval? { rescuedAt.map { elapsed - $0 } }
+    /// How much of the world is left as the viewer lets go of it.
+    var visibility: Farewell.Visibility { farewell.visibility(at: elapsed) }
+
+    /// When the world is complete and the shared breathing begins.
+    private var worldReadyAt: TimeInterval? {
+        rescuedAt.map { $0 + Rescue.ready } ?? journeyStartsAt.map { $0 + Journey.ready }
+    }
 
     /// 0 at the title, 1 once the viewer has arrived in the star field.
     var depth: Double { passage.map { Passage.depth(at: $0, reduceMotion: reduceMotion) } ?? 0 }
@@ -100,14 +114,45 @@ final class Session {
         let now = elapsed
         if stage == .entering || stage == .thoughts { advanceThoughts(now) }
         if stage == .lastTrail, let journeyTime, journeyTime >= 0 { stage = .journey }
-        if stage == .journey, let journeyTime, journeyTime >= Journey.ends { stage = .dark }
-        if stage == .rescue, let rescueTime, rescueTime >= Rescue.ends { stage = .dark }
+        if stage == .journey || stage == .rescue { advanceFarewell(now) }
         if stage == .waking, let wokeAt, now - wokeAt >= Waking.duration(reduceMotion: reduceMotion) {
             self.wokeAt = nil
             stage = .entrance
         }
         if !farewells.isEmpty { farewells.removeAll { now - $0.leftAt > Self.farewellDuration } }
         trails.removeAll { now - $0.leftAt > Self.trailDuration * 1.3 }
+    }
+
+    private func advanceFarewell(_ now: TimeInterval) {
+        guard let worldReadyAt else { return }
+        if farewell.stage == .resting, now >= worldReadyAt + Farewell.begins {
+            farewell = Farewell(stage: .awaitingFirst, since: worldReadyAt + Farewell.begins)
+        }
+        if farewell.stage == .releasing, now >= farewell.since + Farewell.releaseEnds {
+            farewell = Farewell(stage: .awaitingLast, since: farewell.since + Farewell.releaseEnds)
+        }
+        if farewell.stage == .fading, now >= farewell.since + Farewell.fadeEnds { stage = .dark }
+        if farewell.isWaiting, !isResting, now - farewell.since >= Farewell.patience {
+            isResting = true
+            timeline.pause()
+        }
+    }
+
+    /// A gentle breath out, heard or tapped. The first lets the ring and the sleeper go, the second the lamp.
+    func exhale() {
+        guard stage == .journey || stage == .rescue, farewell.isWaiting else { return }
+        stayAwake()
+        farewell = Farewell(stage: farewell.stage == .awaitingFirst ? .releasing : .fading, since: elapsed)
+    }
+
+    /// Gives the viewer another minute, for example to answer the microphone question.
+    func stayAwake() {
+        guard farewell.isWaiting else { return }
+        if isResting {
+            isResting = false
+            timeline.resume()
+        }
+        farewell.since = elapsed
     }
 
     private func advanceThoughts(_ now: TimeInterval) {
@@ -132,7 +177,15 @@ final class Session {
         if !stage.isPassive { timeline.pause() }
     }
 
-    func resume() { timeline.resume() }
+    func resume() {
+        if isResting { stayAwake() } else { timeline.resume() }
+    }
+
+    /// Stands still at any stage, while a system question covers the screen.
+    func pause() {
+        cancelPresses()
+        timeline.pause()
+    }
 
     func cancelPresses() {
         titlePressedAt = nil
@@ -169,6 +222,7 @@ final class Session {
     func enter() {
         guard stage == .entrance else { return }
         cancelPresses()
+        world = chooseWorld()
         enteredAt = elapsed
         stage = .entering
     }
@@ -176,6 +230,7 @@ final class Session {
     func beginRescue(shade: Double = 0) {
         guard stage == .entrance else { return }
         cancelPresses()
+        world = chooseWorld()
         rescueShade = shade
         rescuedAt = elapsed
         stage = .rescue
@@ -242,6 +297,26 @@ final class Session {
 
     func wake() {
         guard stage == .dark else { return }
+        clear()
+        wokeAt = elapsed
+        stage = .waking
+    }
+
+    /// Leaves the night at once, from wherever it is, for the morning page.
+    func returnToEntrance() {
+        clear()
+        wokeAt = nil
+        stage = .entrance
+    }
+
+    private func clear() {
+        cancelPresses()
+        if isResting {
+            isResting = false
+            timeline.resume()
+        }
+        farewell = Farewell()
+        world = nil
         thoughts = []
         farewells = []
         savedLights = []
@@ -250,13 +325,12 @@ final class Session {
         enteredAt = nil
         journeyStartsAt = nil
         rescuedAt = nil
-        wokeAt = elapsed
-        stage = .waking
     }
 
     #if DEBUG
     /// Starts inside the descent, for checking one moment without sitting through the rest.
     func jump(toJourney time: TimeInterval) {
+        world = LaunchOptions.world ?? chooseWorld()
         firstThoughtsShown = Thought.first.count
         enteredAt = elapsed - 10
         journeyStartsAt = elapsed - time

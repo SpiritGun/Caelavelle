@@ -1,5 +1,14 @@
 # Experience specification
 
+> **Dream Worlds update.** Where this file disagrees with the list below, the list wins.
+> - Entrance: SLEEP and one breathing sound wave, which opens the Sounds room (18 tracks). No other controls.
+> - Journey: release or hold thoughts, 10 to 1 in stardust, three phrases, then one of six worlds (never the same twice in a row).
+> - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
+> - The microphone is optional, is asked for only when the viewer turns it on, and measures loudness only. Nothing is recorded, stored or sent.
+> - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
+> - Music: `Snoozmos/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
+> - One scheme, one build, no external packages, no web view.
+
 ## Replay the reference
 
 Open Reference/sleep-journey.html locally. Tap the center of SLEEP for the full journey. Tap outside it to toggle entrance sound or use M on desktop. Select a music duration on the thought screen. The preview button jumps directly to the star bed with sound. Hardware keyboard shortcuts outside the input are C for countdown, Z for zero, B for breathing, R for 78 seconds, L for 138, F for fade and D for darkness. Keep these and the preview button out of release builds.

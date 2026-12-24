@@ -102,4 +102,4 @@ jobs:
           plutil -p "$APP/Info.plist"
           if strings "$APP/Snoozmos" | grep -E -- "-journeyTime|-freshStart"; then exit 1; fi
           if find "$APP" | grep -v AppIcon | grep -E "\.(html|png|md|txt)$"; then exit 1; fi
-          for track in Veil-of-Night.wav low-tide-satellites-clean.mp3; do test -f "$APP/$track"; done
+          for track in Snoozmos/Music/*; do test -f "$APP/$(basename "$track")"; done

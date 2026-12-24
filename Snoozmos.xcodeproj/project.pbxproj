@@ -161,6 +161,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
 				INFOPLIST_KEY_CFBundleDisplayName = "Snoozmos";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Snoozmos can listen for a gentle breath out to dim the light. Nothing is recorded or leaves this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UIUserInterfaceStyle = "Dark";
 				INFOPLIST_KEY_UIStatusBarHidden = "YES";
@@ -180,6 +181,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
 				INFOPLIST_KEY_CFBundleDisplayName = "Snoozmos";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Snoozmos can listen for a gentle breath out to dim the light. Nothing is recorded or leaves this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UIUserInterfaceStyle = "Dark";
 				INFOPLIST_KEY_UIStatusBarHidden = "YES";
