@@ -130,8 +130,8 @@ struct Farewell: Equatable {
     static let releaseEnds = ringRelease + bodyRelease + 0.5
     static let fadeEnds: TimeInterval = 4.5
     static let soundFade: TimeInterval = 4.3
-    /// Without an answer for this long, drawing stops and the phone may lock.
-    static let patience: TimeInterval = 60
+    /// Time for the words to appear and one slow breath out. Then the light follows by itself.
+    static let breath = 2 + Breath.exhale
 
     var stage = Stage.resting
     var since: TimeInterval = 0

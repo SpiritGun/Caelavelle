@@ -13,7 +13,6 @@ struct NightView: View {
 
     @State private var session: Session
     @State private var sound = Soundscape()
-    @State private var listener = ExhaleListener()
     @State private var room: Room?
     private let reminder = MorningReminder.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -32,7 +31,7 @@ struct NightView: View {
 
     /// Nothing is drawn at black, out of sight or behind another place.
     private var isStill: Bool {
-        scenePhase == .background || session.stage == .dark || session.isResting
+        scenePhase == .background || session.stage == .dark
             || room?.isListening == true || reminder.openedDay != nil
     }
 
@@ -49,10 +48,6 @@ struct NightView: View {
         .onChange(of: reduceMotion, initial: true) { _, value in session.reduceMotion = value }
         .onChange(of: session.stage) { _, stage in stageChanged(to: stage) }
         .onChange(of: session.farewell.stage) { _, stage in farewellChanged(to: stage) }
-        .onChange(of: session.isResting) { _, isResting in
-            if isResting { listener.stop() } else { listenIfWaiting() }
-            keepScreenAwake()
-        }
         .onChange(of: scenePhase, initial: true) { _, phase in phaseChanged(to: phase) }
         .onChange(of: reminder.openedDay, initial: true) { _, day in morningChanged(isOpen: day != nil) }
         .onChange(of: session.saved.items.count) { before, after in savedCountChanged(from: before, to: after) }
@@ -107,11 +102,10 @@ struct NightView: View {
     }
 
     private var farewellText: String {
-        let words = session.farewell.stage == .awaitingLast ? "One last gentle exhale" : "Gently breathe out"
-        return listener.isListening ? words : words + ", or tap"
+        session.farewell.stage == .awaitingLast ? "One last gentle exhale" : "Gently breathe out"
     }
 
-    /// A touch anywhere counts as the breath out.
+    /// The light follows the breath by itself. A touch anywhere lets it go sooner.
     private var exhaleButton: some View {
         Button { session.exhale() } label: { Color.clear.contentShape(Rectangle()) }
             .buttonStyle(.plain)
@@ -188,8 +182,6 @@ struct NightView: View {
     // MARK: Events
 
     private func connect() {
-        listener.onExhale = { [session] in session.exhale() }
-        listener.onChange = { [sound] in sound.setListening($0) }
         sound.onListeningEnded = {
             // If the sound could not start, the screen says so instead of going dark.
             if room?.isListening == true, sound.isWorking { room = .silence }
@@ -198,8 +190,7 @@ struct NightView: View {
 
     private func stageChanged(to stage: Session.Stage) {
         switch stage {
-        case .entering: beginJourney()
-        case .rescue: sound.playJourney()
+        case .entering, .rescue: sound.playJourney()
         case .waking: sound.stop(over: 0.9)
         case .entrance where reminder.openedDay == nil: sound.playLanding()
         default: break
@@ -207,32 +198,8 @@ struct NightView: View {
         keepScreenAwake()
     }
 
-    /// The very first night the system asks about the microphone here, before anything has begun.
-    /// The journey stands at its first moment until the question is answered, either way.
-    private func beginJourney() {
-        guard ExhaleListener.needsPermission, !LaunchOptions.isFreshStart else { return sound.playJourney() }
-        session.pause()
-        Task {
-            await ExhaleListener.askPermission()
-            session.resume()
-            if session.stage != .entrance { sound.playJourney() }
-        }
-    }
-
-    private func listenIfWaiting() {
-        if scenePhase != .background, session.farewell.isWaiting, !session.isResting { listener.start() }
-    }
-
     private func farewellChanged(to stage: Farewell.Stage) {
-        switch stage {
-        case .awaitingFirst, .awaitingLast:
-            listener.startOver()
-            listenIfWaiting()
-        case .fading:
-            listener.stop()
-            sound.stop(over: Farewell.soundFade)
-        default: break
-        }
+        if stage == .fading { sound.stop(over: Farewell.soundFade) }
     }
 
     /// Music greets the viewer at the title, from the first moment and after every return to the app.
@@ -247,11 +214,9 @@ struct NightView: View {
             session.resume()
             session.saved.loadIfNeeded()
             welcome()
-            listenIfWaiting()
             if !LaunchOptions.isFreshStart { Task { await reminder.sync(with: session.saved) } }
         case .background:
             session.suspend()
-            listener.stop()
             sound.enteredBackground()
         default:
             session.cancelPresses()
@@ -259,14 +224,13 @@ struct NightView: View {
         keepScreenAwake()
     }
 
-    /// The morning page replaces the night completely: no music, no microphone, no drawing behind it.
+    /// The morning page replaces the night completely: no music, no drawing behind it.
     private func morningChanged(isOpen: Bool) {
         guard isOpen else {
             if scenePhase == .active { welcome() }
             return
         }
         room = nil
-        listener.stop()
         session.returnToEntrance()
         session.saved.loadIfNeeded()
         sound.stop(over: 0.5)
@@ -287,11 +251,11 @@ struct NightView: View {
 
     /// The screen stays on only while a sequence is playing, then locks as usual.
     private func keepScreenAwake() {
-        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && session.stage.isPassive && !session.isResting
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && session.stage.isPassive
     }
 }
 
-/// Asks for a gentle breath out, and mentions the tap only when nobody is listening.
+/// Asks for a gentle breath out.
 private struct FarewellPrompt: View {
     let text: String
 

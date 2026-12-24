@@ -54,8 +54,6 @@ final class Session {
     /// Where tonight ends. Chosen once, when the title is left.
     private(set) var world: World?
     private(set) var farewell = Farewell()
-    /// True after a long silence: nothing moves and the phone may lock until the viewer returns.
-    private(set) var isResting = false
     @ObservationIgnored private(set) var trails: [Departure] = []
 
     let saved: SavedThoughts
@@ -123,36 +121,33 @@ final class Session {
         trails.removeAll { now - $0.leftAt > Self.trailDuration * 1.3 }
     }
 
+    /// Every step follows from the last one, so any gap leads to the right place.
     private func advanceFarewell(_ now: TimeInterval) {
         guard let worldReadyAt else { return }
         if farewell.stage == .resting, now >= worldReadyAt + Farewell.begins {
             farewell = Farewell(stage: .awaitingFirst, since: worldReadyAt + Farewell.begins)
         }
+        if farewell.stage == .awaitingFirst, now >= farewell.since + Farewell.breath {
+            letGo(at: farewell.since + Farewell.breath)
+        }
         if farewell.stage == .releasing, now >= farewell.since + Farewell.releaseEnds {
             farewell = Farewell(stage: .awaitingLast, since: farewell.since + Farewell.releaseEnds)
         }
+        if farewell.stage == .awaitingLast, now >= farewell.since + Farewell.breath {
+            letGo(at: farewell.since + Farewell.breath)
+        }
         if farewell.stage == .fading, now >= farewell.since + Farewell.fadeEnds { stage = .dark }
-        if farewell.isWaiting, !isResting, now - farewell.since >= Farewell.patience {
-            isResting = true
-            timeline.pause()
-        }
     }
 
-    /// A gentle breath out, heard or tapped. The first lets the ring and the sleeper go, the second the lamp.
+    /// A tap need not wait for the breath to end.
     func exhale() {
-        guard stage == .journey || stage == .rescue, farewell.isWaiting else { return }
-        stayAwake()
-        farewell = Farewell(stage: farewell.stage == .awaitingFirst ? .releasing : .fading, since: elapsed)
+        if stage == .journey || stage == .rescue { letGo(at: elapsed) }
     }
 
-    /// Gives the viewer another minute.
-    func stayAwake() {
+    /// The first breath lets the ring and the sleeper go, the second the lamp.
+    private func letGo(at time: TimeInterval) {
         guard farewell.isWaiting else { return }
-        if isResting {
-            isResting = false
-            timeline.resume()
-        }
-        farewell.since = elapsed
+        farewell = Farewell(stage: farewell.stage == .awaitingFirst ? .releasing : .fading, since: time)
     }
 
     private func advanceThoughts(_ now: TimeInterval) {
@@ -177,9 +172,7 @@ final class Session {
         if !stage.isPassive { timeline.pause() }
     }
 
-    func resume() {
-        if isResting { stayAwake() } else { timeline.resume() }
-    }
+    func resume() { timeline.resume() }
 
     /// Stands still at any stage, while a system question covers the screen.
     func pause() {
@@ -311,10 +304,6 @@ final class Session {
 
     private func clear() {
         cancelPresses()
-        if isResting {
-            isResting = false
-            timeline.resume()
-        }
         farewell = Farewell()
         world = nil
         thoughts = []

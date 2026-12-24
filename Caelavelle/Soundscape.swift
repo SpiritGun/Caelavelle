@@ -42,7 +42,6 @@ final class Soundscape {
     /// Raised by every request, so that a recording that loads late never starts over a newer one.
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var isInterrupted = false
-    @ObservationIgnored private var isListening = false
     @ObservationIgnored private var master = 0.0
     @ObservationIgnored private var lastTick = 0.0
     @ObservationIgnored private var clock: Timer?
@@ -113,12 +112,6 @@ final class Soundscape {
         stop(over: 0.4)
     }
 
-    /// The microphone hears better, and mistakes less, when the music leans back.
-    func setListening(_ value: Bool) {
-        isListening = value
-        if !value, voices.isEmpty, current == nil { shutDown() }
-    }
-
     private func startEngine(connecting recording: Recording, for purpose: Purpose, minutes: Double?) -> Bool {
         isInterrupted = false // Whoever asks for sound now has already ended the call or the alarm.
         let now = CACurrentMediaTime()
@@ -140,8 +133,7 @@ final class Soundscape {
     private func startEngineIfNeeded() -> Bool {
         guard !engine.isRunning else { return true }
         do {
-            // While the microphone is on, `ExhaleListener` has already prepared the session.
-            if !isListening { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
             engine.mainMixerNode.outputVolume = Float(master)
             try engine.start()
@@ -163,8 +155,7 @@ final class Soundscape {
 
     private func tick() {
         let now = CACurrentMediaTime()
-        let target = volume * (isListening ? 0.45 : 1)
-        master += (target - master) * (1 - exp(-(now - lastTick) / (isListening ? 0.4 : 0.07)))
+        master += (volume - master) * (1 - exp(-(now - lastTick) / 0.07))
         lastTick = now
         engine.mainMixerNode.outputVolume = Float(master)
 
@@ -196,7 +187,6 @@ final class Soundscape {
         }
         voices = []
         engine.stop()
-        guard !isListening else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -233,7 +223,7 @@ final class Soundscape {
         }
     }
 
-    /// The output changed, for example when the microphone joined in. Carry on from the same place.
+    /// The output changed, for example when headphones joined in. Carry on from the same place.
     private func restart() {
         guard !voices.isEmpty, !isInterrupted else { return }
         for voice in voices { voice.pause() }

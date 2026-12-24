@@ -210,23 +210,21 @@ final class SessionTests: XCTestCase {
         pass(0.2, in: session)
     }
 
-    func testSilenceRestsAndABreathOrTouchCarriesOn() {
+    func testTheLightFollowsEachBreathByItself() {
         let session = sessionInJourney()
         session.exhale()
         XCTAssertEqual(session.farewell.stage, .resting, "Nothing to let go of yet")
         pass(Journey.lastTrail + Journey.ready + Farewell.begins + 0.1, in: session)
-        pass(59, in: session)
-        XCTAssertFalse(session.isResting)
-        pass(1, in: session)
-        XCTAssertTrue(session.isResting)
-        let still = session.elapsed
-        now += 5000
-        XCTAssertEqual(session.elapsed, still)
-        session.stayAwake()
-        XCTAssertFalse(session.isResting)
-        pass(30, in: session)
-        XCTAssertFalse(session.isResting)
-        exhaleTwice(in: session)
+        XCTAssertEqual(session.farewell.stage, .awaitingFirst)
+        pass(9.8, in: session)
+        XCTAssertEqual(session.farewell.stage, .awaitingFirst, "Time for one slow breath")
+        pass(0.2, in: session)
+        XCTAssertEqual(session.farewell.stage, .releasing)
+        pass(Farewell.releaseEnds, in: session)
+        XCTAssertEqual(session.farewell.stage, .awaitingLast)
+        pass(Farewell.breath, in: session)
+        XCTAssertEqual(session.farewell.stage, .fading)
+        pass(Farewell.fadeEnds, in: session)
         XCTAssertEqual(session.stage, .dark)
     }
 
@@ -264,7 +262,7 @@ final class SessionTests: XCTestCase {
         now += 3600
         session.resume()
         session.advance()
-        XCTAssertTrue(session.isResting, "A phone locked during the descent comes back to a still world, not a replay")
+        XCTAssertEqual(session.stage, .dark, "A phone locked during the descent wakes to black, not a replay")
     }
 
     func testWakingResetsTheNightButKeepsSavedThoughts() {

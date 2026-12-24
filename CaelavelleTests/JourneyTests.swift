@@ -180,20 +180,4 @@ final class JourneyTests: XCTestCase {
         XCTAssertEqual(stopping.level(at: 3), 0)
         XCTAssertEqual(playing.stopping(at: 899, over: 5).endsAt, 900)
     }
-
-    // MARK: Breath
-
-    func testOnlyALongEnoughBreathAfterQuietCounts() {
-        var detector = BreathDetector()
-        func hear(_ loudness: Double, for seconds: Double) -> Int {
-            (0..<Int(seconds / 0.02)).filter { _ in detector.hear(loudness, for: 0.02) }.count
-        }
-        XCTAssertEqual(hear(0.05, for: 0.9), 0, "Still learning how quiet the room is")
-        detector = BreathDetector()
-        XCTAssertEqual(hear(0.003, for: 2), 0)
-        XCTAssertEqual(hear(0.05, for: 0.3), 0, "Too short")
-        XCTAssertEqual(hear(0.003, for: 0.5), 0)
-        XCTAssertEqual(hear(0.05, for: 3), 1, "One breath counts once")
-        XCTAssertEqual(hear(0.003, for: 0.5) + hear(0.05, for: 1), 1)
-    }
 }
