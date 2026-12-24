@@ -64,12 +64,16 @@ final class SavedThoughts {
             .appendingPathComponent("tomorrow-stars.json")
     }
 
-    func add(_ text: String) {
+    /// Keeps the thought, or reports that it could not be stored and changes nothing.
+    @discardableResult
+    func add(_ text: String) -> Bool {
         loadIfNeeded()
         let now = date()
         let day = Morning.day(of: Morning.next(after: now, calendar: calendar), calendar: calendar)
         items.append(SavedThought(id: UUID(), text: text, savedAt: now, dueDay: day))
         write()
+        if !isStoredOnDevice { items.removeLast() }
+        return isStoredOnDevice
     }
 
     func clear(_ id: SavedThought.ID) {

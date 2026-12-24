@@ -12,6 +12,8 @@ enum Ink: Hashable {
     case fill, speck, dot, glow
     /// Like `dot` and `glow`, but adding light.
     case brightDot, brightGlow
+    /// A soft ring of pressure, and a small four-pointed star.
+    case brightWave, brightStar
     case picture(Picture), brightPicture(Picture)
     /// Cut away along a soft wave: the shape holds its position, its width and its direction.
     case sweptPicture(Picture)
@@ -19,6 +21,8 @@ enum Ink: Hashable {
     case softPicture(Picture)
     /// Swarms that the GPU moves by itself.
     case number(Int), phraseGrains, phraseLights, arrivalGrains, ring(Int)
+    /// The strands bound to the orb, the lights that run along them, and the orb turning into the 10.
+    case tethers, tetherLights, dissolvingNumber
 }
 
 struct Brushstroke {
@@ -89,31 +93,88 @@ struct NightScene {
 
     // MARK: Falling thoughts
 
-    func trail(from star: CGPoint, age: TimeInterval) -> [Brushstroke] {
-        let progress = age / Session.trailDuration
+    /// A pulse of light where the star was, its slow fall, and the glow it leaves far below.
+    func trail(from star: CGPoint, serial: Int, age: TimeInterval) -> [Brushstroke] {
+        let fall = Fall(serial: serial, reduceMotion: reduceMotion), age = max(0, age)
         let x0 = Double(star.x), y0 = Double(star.y)
-        let bend = x0 < width / 2 ? 1.0 : -1.0
-        let cream = rgb(0xffe9b3), ember = rgb(0xffba66)
-        var dots: [Sprite] = [], sparks: [Sprite] = [], halo: [Sprite] = []
+        let side = x0 < width / 2 ? 1.0 : -1.0
+        let shift = ((Double(serial) * 0.61803398875).truncatingRemainder(dividingBy: 1) - 0.5) * 0.075
+        let x1 = width * min(0.73, max(0.27, 0.5 + (x0 / max(width, 1) - 0.5) * 0.52 + shift)), y1 = height * 0.961
+        let t = (age - fall.delay) / fall.duration
+        var waves: [Sprite] = [], glows: [Sprite] = [], dots: [Sprite] = [], sparks: [Sprite] = [], stars: [Sprite] = []
 
-        for k in stride(from: 42, through: 0, by: -1) {
-            let u = progress - Double(k) * 0.005
-            guard u >= 0, u < 1 else { continue }
-            let x = x0 + (width * 0.5 - x0) * u + bend * width * 0.08 * sin(u * .pi)
-            let y = y0 + (height * 0.94 - y0) * pow(u, 1.65)
-            let alpha = pow(1 - Double(k) / 43, 2) * (1 - u * u * u)
-            let radius = (k == 0 ? 4 : 1.4) * (1 - u * 0.8)
-            dots.append(.dot(x: x, y: y, radius: radius, alpha: alpha, color: cream))
-            if k == 0 {
-                halo.append(.glow(x: x, y: y, radius: radius + 12, alpha: alpha * 0.8, color: rgb(0xff9c39)))
-            }
-            if k % 2 == 1 {
-                let k = Double(k)
-                sparks.append(.speck(x: x + sin(k * 45) * k * 0.43, y: y - k * 0.32, size: 1.5, alpha: alpha, color: ember))
+        let pulse = age / (reduceMotion ? 0.26 : 0.74)
+        if pulse < 1 {
+            let expansion = 1 - pow(1 - pulse, 2.4)
+            let core = 0.46 * (1 - ease(age / 0.21))
+            glows.append(.glow(x: x0, y: y0, radius: 11 + 14 * expansion, alpha: core * 0.65, color: rgb(0xffe0ac),
+                               falloff: [0.23, 0.385, 0.6, 0.2]))
+            if !reduceMotion {
+                let reach = 7 + min(short * 0.23, 94) * expansion, tilt = side * 0.19, squeeze = 0.62 + 0.12 * expansion
+                waves.append(Sprite(center: [Float(x0), Float(y0)],
+                                    axisX: [Float(cos(tilt) * reach), Float(sin(tilt) * reach)],
+                                    axisY: [Float(-sin(tilt) * reach * squeeze), Float(cos(tilt) * reach * squeeze)],
+                                    alpha: Float(0.78 * pow(1 - pulse, 1.9) * ease(pulse / 0.07)), color: .one))
             }
         }
-        return [Brushstroke(ink: .brightGlow, sprites: halo), Brushstroke(ink: .brightDot, sprites: dots),
-                Brushstroke(ink: .speck, sprites: sparks)]
+        if t < 0 {
+            // The tap has a moment to breathe before the star descends.
+            dots.append(.dot(x: x0, y: y0, radius: 2.5 + 1.2 * sin(.pi * age / max(0.001, fall.delay)), alpha: 0.88, color: rgb(0xfff0c4)))
+        } else if t <= 1.22 {
+            let cream = rgb(0xffe9b3), blue = rgb(0xc0cee6), ember = rgb(0xffbd77)
+            let count = reduceMotion ? 9 : 56, step = reduceMotion ? 0.009 : 0.0038
+            for k in stride(from: count, through: 0, by: -1) {
+                let n = Double(k), u = t - n * step
+                guard u >= 0, u < 1 else { continue }
+                let x = x0 + (x1 - x0) * u + side * short * 0.066 * sin(.pi * u)
+                let y = y0 + (y1 - y0) * pow(u, 1.56)
+                let tail = pow(1 - n / Double(count + 1), 2.3), descent = 1 - 0.72 * u
+                let shimmer = 0.83 + 0.17 * sin(age * 5 + Double(serial) * 3 + n * 1.7)
+                let alpha = tail * (1 - pow(u, 5) * 0.78) * shimmer
+                guard k > 0 else {
+                    glows.append(.glow(x: x, y: y, radius: 14 * descent + 3, alpha: alpha * 0.76, color: rgb(0xffd79a),
+                                       falloff: [0.18, 0.434, 0.6, 0.212]))
+                    let radius = Float(3.3 * descent + 0.65)
+                    stars.append(Sprite(center: [Float(x), Float(y)], axisX: [radius + 1, 0], axisY: [0, radius * 1.6 + 1],
+                                        alpha: Float(alpha), color: rgb(0xfff0cb), shape: [radius, radius * 1.6, radius + 1, radius * 1.6 + 1]))
+                    continue
+                }
+                dots.append(.dot(x: x, y: y, radius: (0.38 + 1.05 * tail) * descent, alpha: alpha, color: k % 5 == 0 ? blue : cream))
+                if !reduceMotion, k % 3 == 0 {
+                    let scatter = (1 - tail) * 7
+                    sparks.append(.speck(x: x + sin(n * 14.12 + Double(serial)) * scatter, y: y + cos(n * 17.51) * scatter,
+                                         size: 1, alpha: alpha * 0.58, color: ember))
+                }
+            }
+        }
+        let sunk = (age - fall.delay - fall.duration) / fall.afterglow
+        if sunk >= 0, sunk <= 1 {
+            // The night takes the thought in: a distant light that slowly blooms and goes.
+            let radius = min(106, short * 0.19) * (0.32 + 0.83 * ease(sunk)) + 10
+            var glow = Sprite.glow(x: x1, y: y1, radius: radius, alpha: 0.31 * 0.58 * ease(sunk / 0.13) * pow(1 - sunk, 1.6),
+                                   color: rgb(0xffcc8a), falloff: [0.2, 0.517, 0.58, 0.155])
+            glow.axisY *= 0.37
+            glows.append(glow)
+        }
+        return [Brushstroke(ink: .brightWave, sprites: waves), Brushstroke(ink: .brightGlow, sprites: glows),
+                Brushstroke(ink: .brightDot, sprites: dots), Brushstroke(ink: .speck, sprites: sparks),
+                Brushstroke(ink: .brightStar, sprites: stars)]
+    }
+
+    // MARK: The empty sky
+
+    /// The strands of light reach for the orb and draw it in, while it dissolves into the stars of the 10.
+    func dissolve(at age: TimeInterval, orb: Orb.Place) -> [Brushstroke] {
+        // The same size, speed and strength as the number that takes over from here.
+        let progress = Dissolve.numeralProgress(at: age)
+        var motion = number(10, progress: progress, alpha: Self.numeralAlpha(at: Dissolve.numeralProgress(at: Dissolve.ends))).motion
+        motion.middle = SIMD2(Float(orb.center.x), Float(orb.center.y))
+        motion.stretch = SIMD2(repeating: Float(Orb.radius * orb.scale))
+        motion.time = Float(age)
+        var strokes: [Brushstroke] = []
+        if age < 6.15 { strokes += [Brushstroke(ink: .tethers, motion: motion), Brushstroke(ink: .tetherLights, motion: motion)] }
+        if age > 2.45 { strokes.append(Brushstroke(ink: .dissolvingNumber, motion: motion)) }
+        return strokes
     }
 
     // MARK: 3 AM Rescue
@@ -129,10 +190,7 @@ struct NightScene {
     func journey(at t: TimeInterval, visibility: Farewell.Visibility = .init()) -> [Brushstroke] {
         guard t >= 0 else { return [] }
         if let numeral = Journey.numeral(at: t) {
-            let p = numeral.progress
-            let scale = reduceMotion ? 0.27 : Journey.numeralScale(at: p)
-            let alpha = 0.92 * ease(p / 0.2) * (1 - ease((p - 0.8) / 0.2))
-            return [number(numeral.value, scale: scale, alpha: alpha, progress: p)]
+            return [number(numeral.value, progress: numeral.progress, alpha: Self.numeralAlpha(at: numeral.progress))]
         }
 
         guard t >= Journey.countdownEnds else { return [] }
@@ -145,6 +203,13 @@ struct NightScene {
         strokes += dream(at: t, arrival: Journey.arrival, visibility: visibility, isRescue: false)
         if t >= Journey.ready, let cue = Breath.state(at: t - Journey.ready).cue { strokes += self.cue(cue) }
         return strokes
+    }
+
+    private static func numeralAlpha(at p: Double) -> Double { 0.92 * ease(p / 0.2) * (1 - ease((p - 0.8) / 0.2)) }
+
+    /// A number on its way to the viewer.
+    private func number(_ value: Int, progress: Double, alpha: Double) -> Brushstroke {
+        number(value, scale: reduceMotion ? 0.27 : Journey.numeralScale(at: progress), alpha: alpha, progress: progress)
     }
 
     private func number(_ value: Int, scale: Double, alpha: Double, progress: Double) -> Brushstroke {

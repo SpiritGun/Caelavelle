@@ -69,7 +69,8 @@ final class NightUITests: XCTestCase {
         let field = app.textFields["thought-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("Call mum\n")
+        field.typeText("Call mum")
+        element("add-thought").tap()
         XCTAssertTrue(element("Call mum").waitForExistence(timeout: 3))
         sleep(2)
         capture("thoughts")
@@ -78,7 +79,9 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(element("Call mum").waitForNonExistence(withTimeout: 3))
         for thought in ["Tomorrow", "Can I?", "Less time"] { element(thought).tap() }
         XCTAssertTrue(field.waitForNonExistence(withTimeout: 4))
-        sleep(4)
+        XCTAssertTrue(element("caption").waitForExistence(timeout: 2))
+        capture("empty")
+        XCTAssertTrue(element("caption").waitForNonExistence(withTimeout: 20))
         capture("countdown")
     }
 

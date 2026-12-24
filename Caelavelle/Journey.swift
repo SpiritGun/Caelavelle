@@ -69,9 +69,8 @@ enum Formation {
     }
 }
 
-/// The descent into rest, measured from the moment the last trail has faded.
+/// The descent into rest, measured from the moment the 10 sets out.
 enum Journey {
-    static let lastTrail: TimeInterval = 2.7
     /// Each number comes closer for four seconds, then leaves half a second of quiet.
     static let numeralTravels: TimeInterval = 4
     static let numeralPause: TimeInterval = 0.5

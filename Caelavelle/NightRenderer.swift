@@ -34,6 +34,7 @@ private struct NightUniforms {
     var zoom: Float = 1
     var blur: Float = 0
     var dark: Float = 0
+    var strands: Float = 1
 }
 
 /// Lights that were sent to the GPU once and are drawn every frame.
@@ -316,8 +317,12 @@ final class NightMetalView: MTKView, MTKViewDelegate {
         let now = session.elapsed
         var strokes: [Brushstroke] = []
         for trail in session.trails {
-            let star = ThoughtLayout.star(of: trail, in: size, reduceMotion: session.reduceMotion)
-            strokes += scene.trail(from: star, age: now - trail.leftAt)
+            strokes += scene.trail(from: trail.star, serial: trail.serial, age: now - trail.leftAt)
+        }
+        if let age = session.dissolveAge, let home = session.orbHome {
+            let glow = Orb.glow(at: now, reduceMotion: session.reduceMotion)
+            strokes += scene.dissolve(at: age, orb: Orb.place(home: home, glow: glow, dissolve: age, in: size,
+                                                              reduceMotion: session.reduceMotion))
         }
         if let rescueTime = session.rescueTime {
             strokes += scene.rescue(at: rescueTime, shade: session.rescueShade, visibility: session.visibility)
@@ -336,9 +341,15 @@ final class NightMetalView: MTKView, MTKViewDelegate {
             guard let texture = pictures[picture] else { return }
             encoder.setFragmentTexture(texture, index: 0)
             return encoder.draw(stroke.sprites, with: pipeline)
-        case .fill, .speck, .dot, .glow, .brightDot, .brightGlow:
+        case .fill, .speck, .dot, .glow, .brightDot, .brightGlow, .brightWave, .brightStar:
             return encoder.draw(stroke.sprites, with: pipeline)
+        case .tethers, .tetherLights:
+            var motion = stroke.motion
+            encoder.setVertexBytes(&motion, length: MemoryLayout<Motion>.stride, index: 2)
+            return stroke.ink == .tethers ? encoder.drawQuad(pipeline, vertices: 170, instances: 6)
+                : encoder.drawQuad(pipeline, instances: 132)
         case .number(let value): swarm = swarms[.number(value)]
+        case .dissolvingNumber: swarm = swarms[.number(10)]
         case .phraseGrains, .phraseLights: swarm = swarms[.phrases]
         case .arrivalGrains: swarm = swarms[.arrival]
         case .ring(let index): swarm = swarms[.ring(index)]
@@ -395,6 +406,7 @@ final class NightMetalView: MTKView, MTKViewDelegate {
             }
         }
         if session.stage == .dark { uniforms.dark = 1 }
+        if session.stage == .journey || session.dissolveAge != nil { uniforms.strands = 0 }
 
         starField.advance(by: delta * (1 - 0.96 * veil), depth: depth, breath: breath, camera: camera)
         return uniforms
@@ -451,7 +463,7 @@ private final class NightPipelines {
     let speck, eyelid: MTLRenderPipelineState
     private let inks: [Ink: MTLRenderPipelineState]
     private let lettering, picture, brightPicture, sweptPicture, softPicture: MTLRenderPipelineState
-    private let number, phraseGrains, phraseLights, arrival, ring: MTLRenderPipelineState
+    private let number, phraseGrains, phraseLights, arrival, ring, tethers, tetherLights, dissolvingNumber: MTLRenderPipelineState
 
     private enum Blend { case none, over, add }
 
@@ -491,11 +503,15 @@ private final class NightPipelines {
         phraseLights = make("phraseLightFragment", vertex: "phraseLightVertex", blend: .add)
         arrival = make("dotFragment", vertex: "arrivalVertex")
         ring = make("dotFragment", vertex: "ringVertex", blend: .add)
+        tethers = make("tetherFragment", vertex: "tetherVertex", blend: .add)
+        tetherLights = make("dotFragment", vertex: "tetherLightVertex", blend: .add)
+        dissolvingNumber = make("dotFragment", vertex: "dissolveVertex", blend: .add)
         let speck = make("speckFragment")
         self.speck = speck
         inks = [
             .fill: make("fillFragment"), .speck: speck, .dot: make("dotFragment"), .glow: make("glowFragment"),
-            .brightDot: make("dotFragment", blend: .add), .brightGlow: make("glowFragment", blend: .add)
+            .brightDot: make("dotFragment", blend: .add), .brightGlow: make("glowFragment", blend: .add),
+            .brightWave: make("waveFragment", blend: .add), .brightStar: make("starFragment", blend: .add)
         ]
     }
 
@@ -511,7 +527,10 @@ private final class NightPipelines {
         case .phraseLights: phraseLights
         case .arrivalGrains: arrival
         case .ring: ring
-        case .fill, .speck, .dot, .glow, .brightDot, .brightGlow: inks[ink] ?? speck
+        case .tethers: tethers
+        case .tetherLights: tetherLights
+        case .dissolvingNumber: dissolvingNumber
+        case .fill, .speck, .dot, .glow, .brightDot, .brightGlow, .brightWave, .brightStar: inks[ink] ?? speck
         }
     }
 }
@@ -534,9 +553,10 @@ private extension MTLRenderCommandEncoder {
         setFragmentBytes(&uniforms, length: MemoryLayout<NightUniforms>.stride, index: 0)
     }
 
-    func drawQuad(_ pipeline: MTLRenderPipelineState, instances: Int = 1) {
+    /// A quad, or a longer ribbon when given more vertices.
+    func drawQuad(_ pipeline: MTLRenderPipelineState, vertices: Int = 4, instances: Int = 1) {
         setRenderPipelineState(pipeline)
-        drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances)
+        drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: vertices, instanceCount: instances)
     }
 
     func draw(_ sprites: [Sprite], with pipeline: MTLRenderPipelineState) {

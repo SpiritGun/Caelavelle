@@ -49,6 +49,7 @@ enum NumberCloud {
     private static let ten = "M-74 -25 L-49 -48 V47 M-77 47 H-21 M49 -48 C11 -48 11 48 49 48 C87 48 87 -48 49 -48Z M49 -3 V3"
 
     /// a: x, y, depth, radius. b: tint, brightness, 1 for a wider light.
+    /// c and d: where the point waits before the number forms, see `gather`.
     static func grains(for number: Int) -> [Grain] {
         let width = number == 10 ? 416 : 240, height = 250
         let raster = OutlineRaster(Outline(number == 10 ? ten : digits[number]), width: width, height: height, scale: 2, reach: 10)
@@ -65,12 +66,26 @@ enum NumberCloud {
                                     b: SIMD4(Float(tint), Float(seed.next()), 0, 0)))
             }
         }
+        for index in grains.indices { gather(&grains[index], index: index) }
         // Every 37th point has a wider, fainter light around it.
         return grains + stride(from: 0, to: grains.count, by: 37).map { index in
             var light = grains[index]
             light.b.z = 1
             return light
         }
+    }
+
+    /// Four in five points begin inside the orb, the others along the strands of light.
+    /// c: chance, phase, direction inside the orb. d: 1 on a strand, its side, which strand.
+    private static func gather(_ grain: inout Grain, index: Int) {
+        func scramble(_ x: Double, _ scale: Double) -> Double {
+            let value = sin(x) * scale
+            return value - value.rounded(.down)
+        }
+        let i = Double(index), angle = i * 2.39996323
+        grain.c = SIMD4(Float(scramble((i + 7) * 127.113, 43758.5453)),
+                        Float(scramble((i + 5) * 91.713, 12731.336) * 2 * .pi), Float(cos(angle)), Float(sin(angle)))
+        grain.d = SIMD4(index % 5 == 0 ? 1 : 0, index % 2 == 1 ? -1 : 1, Float(index % 3), 0)
     }
 }
 

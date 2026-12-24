@@ -9,7 +9,8 @@ final class SessionTests: XCTestCase {
     private func makeSession() -> Session {
         now = 100
         file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("saved.json")
-        return Session(clock: { [unowned self] in self.now }, saved: SavedThoughts(file: file))
+        return Session(clock: { [unowned self] in self.now }, saved: SavedThoughts(file: file),
+                       dealThoughts: { ["Tomorrow", "Can I?", "Less time"] })
     }
 
     private func pass(_ seconds: TimeInterval, in session: Session) {
@@ -126,9 +127,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.trails.count, 1)
         XCTAssertTrue(session.saved.items.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        pass(0.7, in: session)
+        XCTAssertEqual(session.notice?.kind, .released)
+        pass(1.2, in: session)
         XCTAssertTrue(session.farewells.isEmpty, "The words are forgotten once they have faded")
-        pass(3, in: session)
+        pass(5, in: session)
+        XCTAssertEqual(session.trails.count, 1, "Still glowing")
+        pass(2, in: session)
         XCTAssertTrue(session.trails.isEmpty)
     }
 
@@ -136,7 +140,8 @@ final class SessionTests: XCTestCase {
         let session = sessionWithThoughts()
         let id = session.thoughts[1].id
         session.thoughtPressBegan(id)
-        pass(0.67, in: session)
+        pass(0.89, in: session)
+        XCTAssertEqual(session.holdProgress, 0.89 / 0.9, accuracy: 1e-9)
         XCTAssertTrue(session.saved.items.isEmpty)
         pass(0.02, in: session)
         XCTAssertEqual(session.saved.items.map(\.text), ["Can I?"])
@@ -146,6 +151,8 @@ final class SessionTests: XCTestCase {
         pass(1, in: session)
         XCTAssertEqual(session.saved.items.count, 1)
         XCTAssertEqual(session.savedLights.count, 1)
+        XCTAssertEqual(session.notice?.kind, .saved)
+        XCTAssertEqual(session.notice?.number, 1)
         XCTAssertTrue(session.trails.isEmpty)
         XCTAssertEqual(session.thoughts.count, 2)
     }
@@ -177,21 +184,32 @@ final class SessionTests: XCTestCase {
         return session
     }
 
-    func testLastThoughtStartsOneDescentAfterItsTrail() {
+    /// From releasing three thoughts at once until the countdown begins.
+    private var emptying: TimeInterval { Fall(serial: 3, reduceMotion: false).ends + Dissolve.ends - Dissolve.handoff }
+
+    func testTheOrbBecomesTheTenOnceEveryStarHasFallen() {
         let session = sessionInJourney()
-        XCTAssertEqual(session.stage, .lastTrail)
+        XCTAssertEqual(session.stage, .emptying)
         XCTAssertEqual(session.submit("too late"), .unavailable)
-        pass(2.69, in: session)
-        XCTAssertEqual(session.stage, .lastTrail)
+        let falls = Fall(serial: 3, reduceMotion: false).ends
+        pass(falls - 0.01, in: session)
+        XCTAssertNil(session.dissolveAge)
+        XCTAssertNil(session.journeyTime)
+        pass(0.02, in: session)
+        XCTAssertEqual(session.dissolveAge ?? -1, 0.01, accuracy: 1e-6)
+        XCTAssertTrue(session.trails.isEmpty)
+        pass(Dissolve.ends - 0.02, in: session)
+        XCTAssertEqual(session.stage, .emptying)
         pass(0.02, in: session)
         XCTAssertEqual(session.stage, .journey)
-        XCTAssertEqual(session.journeyTime ?? -1, 0.01, accuracy: 1e-6)
+        XCTAssertNil(session.dissolveAge)
+        XCTAssertEqual(session.journeyTime ?? -1, Dissolve.handoff + 0.01, accuracy: 1e-6)
         XCTAssertNotNil(session.world)
     }
 
     /// From the last trail to black.
     private func letGo(in session: Session) {
-        pass(Journey.lastTrail + Journey.ready + Farewell.begins + 0.1, in: session)
+        pass(emptying + Journey.ready + Farewell.begins + 0.1, in: session)
         exhaleTwice(in: session)
     }
 
@@ -214,7 +232,7 @@ final class SessionTests: XCTestCase {
         let session = sessionInJourney()
         session.exhale()
         XCTAssertEqual(session.farewell.stage, .resting, "Nothing to let go of yet")
-        pass(Journey.lastTrail + Journey.ready + Farewell.begins + 0.1, in: session)
+        pass(emptying + Journey.ready + Farewell.begins + 0.1, in: session)
         XCTAssertEqual(session.farewell.stage, .awaitingFirst)
         pass(9.8, in: session)
         XCTAssertEqual(session.farewell.stage, .awaitingFirst, "Time for one slow breath")
@@ -270,7 +288,7 @@ final class SessionTests: XCTestCase {
         session.keep(session.thoughts[0].id)
         for thought in session.thoughts { session.release(thought.id) }
         session.wake()
-        XCTAssertEqual(session.stage, .lastTrail, "Only black can be woken")
+        XCTAssertEqual(session.stage, .emptying, "Only black can be woken")
         letGo(in: session)
         XCTAssertEqual(session.stage, .dark)
 
@@ -288,6 +306,24 @@ final class SessionTests: XCTestCase {
         session.enter()
         pass(3.6, in: session)
         XCTAssertEqual(session.thoughts.count, 3, "A second night starts fresh")
+    }
+
+    func testSavingEverythingAndReducedMotionAreShorter() {
+        let session = sessionWithThoughts()
+        for thought in session.thoughts { session.keep(thought.id) }
+        pass(2.79, in: session)
+        XCTAssertNil(session.dissolveAge)
+        pass(0.02, in: session)
+        XCTAssertNotNil(session.dissolveAge)
+
+        let calm = makeSession()
+        calm.reduceMotion = true
+        calm.enter()
+        pass(1, in: calm)
+        for thought in calm.thoughts { calm.release(thought.id) }
+        pass(1.85 + 4.01, in: calm)
+        XCTAssertEqual(calm.stage, .journey)
+        XCTAssertEqual(calm.journeyTime ?? -1, Dissolve.handoff + 0.01, accuracy: 0.02)
     }
 
     func testRescueEndsInBlackAndReturns() {
@@ -328,9 +364,18 @@ final class SessionTests: XCTestCase {
 
     func testUnwritableStorageIsReported() {
         let saved = SavedThoughts(file: URL(fileURLWithPath: "/dev/null/nowhere/saved.json"))
-        saved.add("still here")
+        XCTAssertFalse(saved.add("still here"))
         XCTAssertFalse(saved.isStoredOnDevice)
-        XCTAssertEqual(saved.items.count, 1)
+        XCTAssertTrue(saved.items.isEmpty)
+
+        let session = Session(clock: { [unowned self] in self.now }, saved: saved, dealThoughts: { ["Tomorrow", "Can I?", "Less time"] })
+        session.enter()
+        pass(3.6, in: session)
+        session.thoughtPressBegan(session.thoughts[0].id)
+        pass(1, in: session)
+        XCTAssertEqual(session.thoughts.count, 3, "The star stays when it cannot be saved")
+        XCTAssertNil(session.pressedThought)
+        XCTAssertEqual(session.notice?.kind, .notSaved)
     }
 
     // MARK: Mornings

@@ -6,6 +6,8 @@
 > - Breathing: two guided breaths. The night ends with two gentle exhales or taps; the lamp goes out last.
 > - No microphone. The light follows each exhale by itself after ten seconds, and a tap anywhere lets it go sooner.
 > - Morning opens only from the 8:00 AM notification. Its text never contains a thought.
+> - Thoughts: three of 220 are dealt each night (`Nightly`, new at 5 AM) in new places. The orb adds a thought. Tap releases, a full ring (0.9 seconds) saves. A thought that cannot be stored stays.
+> - Empty sky: every star finishes its fall, then the strands draw the orb to the middle and it becomes the 10 (`Dissolve`). About 15 seconds. The countdown keeps its own slower speed.
 > - Music: `Caelavelle/Music`. Veil of Night at the title, Somewhere Safe by default for the journey. The older journey track is retired.
 > - Countdown: each number approaches for 4 seconds at the speed of the phrases, then half a second of quiet. 45 seconds in all, so later times in this file are 15 seconds later in the app.
 > - Sound: Veil of Night starts by itself at the title. The app's own volume begins at 25% and remembers changes made in the Sounds room.

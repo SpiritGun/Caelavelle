@@ -22,7 +22,9 @@ struct NightView: View {
         let saved = LaunchOptions.isFreshStart
             ? SavedThoughts(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
             : SavedThoughts()
-        let session = Session(clock: CACurrentMediaTime, saved: saved)
+        let session = LaunchOptions.isFreshStart
+            ? Session(clock: CACurrentMediaTime, saved: saved, dealThoughts: { ["Tomorrow", "Can I?", "Less time"] })
+            : Session(clock: CACurrentMediaTime, saved: saved)
         #if DEBUG
         if let time = LaunchOptions.journeyTime { session.jump(toJourney: time) }
         #endif
@@ -65,8 +67,8 @@ struct NightView: View {
                 case .entrance:
                     SoundWaveButton(isEnabled: sound.isEnabled, reduceMotion: reduceMotion, action: openSounds)
                         .transition(.opacity)
-                case .thoughts:
-                    ThoughtBar(session: session)
+                case .thoughts, .emptying:
+                    ThoughtBar(session: session, isPaused: isStill)
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .identity))
                 default:
                     EmptyView()
@@ -93,7 +95,8 @@ struct NightView: View {
                 .accessibilityAction { session.enter() }
                 .accessibilityAction(named: "3 AM Rescue") { session.beginRescue() }
                 .accessibilityHidden(session.stage != .entrance)
-            if !session.thoughts.isEmpty || !session.farewells.isEmpty || !session.savedLights.isEmpty {
+            // Gone with the empty sky, so nothing is animated here during the descent.
+            if session.stage.showsThoughts, !session.thoughts.isEmpty || !session.farewells.isEmpty || !session.savedLights.isEmpty {
                 ThoughtField(session: session, isPaused: isStill)
             }
             if session.farewell.isWaiting { exhaleButton }

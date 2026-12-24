@@ -32,46 +32,61 @@ struct Timeline {
 @Observable
 final class Session {
     enum Stage: Equatable {
-        case entrance, entering, thoughts, lastTrail, journey, dark, rescue, waking
+        /// `emptying` is the empty sky, from the last thought until its orb has become the 10.
+        case entrance, entering, thoughts, emptying, journey, dark, rescue, waking
 
+        var showsThoughts: Bool { self == .entering || self == .thoughts || self == .emptying }
         /// The sequences that carry on by themselves. The screen must not lock while they play.
-        var isPassive: Bool { self == .lastTrail || self == .journey || self == .rescue }
+        var isPassive: Bool { self == .emptying || self == .journey || self == .rescue }
     }
 
     enum Submission: Equatable { case accepted, empty, full, unavailable }
 
+    /// Something that just happened to a thought, told once in the controls.
+    enum Notice: Equatable { case released, saved, notSaved }
+
     nonisolated static let holdThreshold: TimeInterval = 0.65
-    nonisolated static let saveThreshold: TimeInterval = 0.68
-    nonisolated static let trailDuration: TimeInterval = 2.5
-    nonisolated static let farewellDuration: TimeInterval = 0.66
+    nonisolated static let saveThreshold: TimeInterval = 0.9
+    nonisolated static let farewellDuration: TimeInterval = 1.15
 
     private(set) var stage = Stage.entrance
     private(set) var thoughts: [Thought] = []
     /// Thoughts that just left, kept a moment longer so their words can fade.
-    private(set) var farewells: [(thought: Thought, leftAt: TimeInterval)] = []
+    private(set) var farewells: [(thought: Thought, star: CGPoint, leftAt: TimeInterval, isSaved: Bool)] = []
     private(set) var savedLights: [Departure] = []
     private(set) var pressedThought: Thought.ID?
+    /// The latest notice, numbered so that the same one can be told twice.
+    private(set) var notice: (kind: Notice, number: Int)?
     /// Where tonight ends. Chosen once, when the title is left.
     private(set) var world: World?
     private(set) var farewell = Farewell()
     @ObservationIgnored private(set) var trails: [Departure] = []
+    @ObservationIgnored private(set) var layout = ThoughtLayout()
+    /// The middle of the orb where the controls hold it.
+    @ObservationIgnored var orbHome: CGPoint?
 
     let saved: SavedThoughts
     @ObservationIgnored var reduceMotion = false
 
     @ObservationIgnored private let chooseWorld: () -> World
+    @ObservationIgnored private let dealThoughts: () -> [String]
+    @ObservationIgnored private var dealt: [String] = []
     @ObservationIgnored private var timeline: Timeline
     @ObservationIgnored private var titlePressedAt: TimeInterval?
     @ObservationIgnored private var thoughtPressedAt: TimeInterval = 0
     @ObservationIgnored private var firstThoughtsShown = 0
     @ObservationIgnored private var enteredAt: TimeInterval?
+    @ObservationIgnored private var releases = 0
+    @ObservationIgnored private var dissolvesAt: TimeInterval?
     @ObservationIgnored private var journeyStartsAt: TimeInterval?
     @ObservationIgnored private var rescuedAt: TimeInterval?
     @ObservationIgnored private var wokeAt: TimeInterval?
     /// How dark the hold had already made the sky when the rescue began.
     @ObservationIgnored private(set) var rescueShade = 0.0
 
-    init(clock: @escaping Timeline.Clock, saved: SavedThoughts, chooseWorld: @escaping () -> World = { World.next() }) {
+    init(clock: @escaping Timeline.Clock, saved: SavedThoughts, chooseWorld: @escaping () -> World = { World.next() },
+         dealThoughts: @escaping () -> [String] = { Nightly.tonight() }) {
+        self.dealThoughts = dealThoughts
         self.chooseWorld = chooseWorld
         timeline = Timeline(clock: clock)
         self.saved = saved
@@ -82,8 +97,15 @@ final class Session {
     var elapsed: TimeInterval { timeline.elapsed }
     /// Seconds since the tap that left the entrance.
     var passage: TimeInterval? { enteredAt.map { elapsed - $0 } }
-    /// Seconds since the countdown began. Negative while the last trail falls.
-    var journeyTime: TimeInterval? { journeyStartsAt.map { elapsed - $0 } }
+    /// Seconds since the countdown began. Nil until the stars of the 10 have gathered.
+    var journeyTime: TimeInterval? { stage == .emptying ? nil : journeyStartsAt.map { elapsed - $0 } }
+    /// How far the empty sky has dissolved, in the seconds of `Dissolve`. Nil before and after.
+    var dissolveAge: TimeInterval? {
+        guard stage == .emptying, let dissolvesAt, elapsed >= dissolvesAt else { return nil }
+        return (elapsed - dissolvesAt) * Dissolve.pace(reduceMotion: reduceMotion)
+    }
+    /// How long the pressed thought has been held, as a share of the time it takes to save it.
+    var holdProgress: Double { pressedThought == nil ? 0 : min(1, (elapsed - thoughtPressedAt) / Self.saveThreshold) }
     var rescueTime: TimeInterval? { rescuedAt.map { elapsed - $0 } }
     /// How much of the world is left as the viewer lets go of it.
     var visibility: Farewell.Visibility { farewell.visibility(at: elapsed) }
@@ -111,14 +133,14 @@ final class Session {
     func advance() {
         let now = elapsed
         if stage == .entering || stage == .thoughts { advanceThoughts(now) }
-        if stage == .lastTrail, let journeyTime, journeyTime >= 0 { stage = .journey }
+        if stage == .emptying, let journeyStartsAt, now >= journeyStartsAt + Dissolve.handoff { stage = .journey }
         if stage == .journey || stage == .rescue { advanceFarewell(now) }
         if stage == .waking, let wokeAt, now - wokeAt >= Waking.duration(reduceMotion: reduceMotion) {
             self.wokeAt = nil
             stage = .entrance
         }
         if !farewells.isEmpty { farewells.removeAll { now - $0.leftAt > Self.farewellDuration } }
-        trails.removeAll { now - $0.leftAt > Self.trailDuration * 1.3 }
+        trails.removeAll { now - $0.leftAt > Fall(serial: $0.serial, reduceMotion: reduceMotion).ends }
     }
 
     /// Every step follows from the last one, so any gap leads to the right place.
@@ -152,10 +174,10 @@ final class Session {
 
     private func advanceThoughts(_ now: TimeInterval) {
         guard let enteredAt else { return }
-        while firstThoughtsShown < Thought.first.count {
+        while firstThoughtsShown < dealt.count {
             let due = enteredAt + Passage.thoughtAppears(firstThoughtsShown, reduceMotion: reduceMotion)
             guard now >= due else { break }
-            thoughts.append(Thought(id: UUID(), label: Thought.first[firstThoughtsShown],
+            thoughts.append(Thought(id: UUID(), label: dealt[firstThoughtsShown],
                                     slot: firstThoughtsShown, appearedAt: due, isCustom: false))
             firstThoughtsShown += 1
         }
@@ -216,6 +238,8 @@ final class Session {
         guard stage == .entrance else { return }
         cancelPresses()
         world = chooseWorld()
+        dealt = dealThoughts()
+        layout = ThoughtLayout()
         enteredAt = elapsed
         stage = .entering
     }
@@ -233,12 +257,17 @@ final class Session {
 
     private var acceptsThoughts: Bool { stage == .entering || stage == .thoughts }
 
+    /// Keeps the stars between the top of the screen and the controls.
+    func fitThoughts(in size: CGSize? = nil, above bottom: Double) {
+        if acceptsThoughts { layout.fit(size: size ?? layout.size, floor: bottom, at: elapsed) }
+    }
+
     func submit(_ text: String) -> Submission {
         guard stage == .thoughts else { return .unavailable }
         let label = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Thought.limit))
         guard !label.isEmpty else { return .empty }
         let taken = Set(thoughts.map(\.slot))
-        guard let slot = ThoughtLayout.slots.indices.first(where: { !taken.contains($0) }) else { return .full }
+        guard let slot = layout.slots.indices.first(where: { !taken.contains($0) }) else { return .full }
         thoughts.append(Thought(id: UUID(), label: label, slot: slot, appearedAt: elapsed, isCustom: true))
         return .accepted
     }
@@ -260,30 +289,47 @@ final class Session {
     }
 
     func release(_ id: Thought.ID) {
-        guard let thought = depart(id) else { return }
-        trails.append(Departure(thought, at: elapsed))
-        beginLastTrailIfEmpty()
+        guard var departure = depart(id, isSaved: false) else { return }
+        releases += 1
+        departure.serial = releases
+        trails.append(departure)
+        tell(.released)
+        beginEmptyingIfEmpty()
     }
 
+    /// A thought that cannot be stored stays where it is.
     func keep(_ id: Thought.ID) {
-        guard let thought = depart(id) else { return }
-        saved.add(thought.label)
-        savedLights.append(Departure(thought, at: elapsed))
-        beginLastTrailIfEmpty()
+        guard acceptsThoughts, let thought = thoughts.first(where: { $0.id == id }) else { return }
+        guard saved.add(thought.label) else {
+            if pressedThought == id { pressedThought = nil }
+            return tell(.notSaved)
+        }
+        guard let departure = depart(id, isSaved: true) else { return }
+        savedLights.append(departure)
+        tell(.saved)
+        beginEmptyingIfEmpty()
     }
 
-    private func depart(_ id: Thought.ID) -> Thought? {
+    private func tell(_ kind: Notice) { notice = (kind, (notice?.number ?? 0) + 1) }
+
+    private func depart(_ id: Thought.ID, isSaved: Bool) -> Departure? {
         guard acceptsThoughts, let index = thoughts.firstIndex(where: { $0.id == id }) else { return nil }
         if pressedThought == id { pressedThought = nil }
-        let thought = thoughts.remove(at: index)
-        farewells.append((thought, elapsed))
-        return thought
+        let thought = thoughts.remove(at: index), now = elapsed
+        let star = layout.star(of: thought, at: now, reduceMotion: reduceMotion)
+        farewells.append((thought, star, now, isSaved))
+        return Departure(id: id, star: star, leftAt: now)
     }
 
-    private func beginLastTrailIfEmpty() {
-        guard thoughts.isEmpty, firstThoughtsShown == Thought.first.count else { return }
-        journeyStartsAt = elapsed + Journey.lastTrail
-        stage = .lastTrail
+    /// Nothing can be added any more. The rest is decided here: every star finishes its fall,
+    /// the orb dissolves, and the countdown carries on from the 10 it has become.
+    private func beginEmptyingIfEmpty() {
+        guard thoughts.isEmpty, firstThoughtsShown == dealt.count else { return }
+        let lastGlow = trails.map { $0.leftAt + Fall(serial: $0.serial, reduceMotion: reduceMotion).ends }.max() ?? elapsed
+        let start = max(lastGlow, elapsed + Dissolve.quiet(reduceMotion: reduceMotion))
+        dissolvesAt = start
+        journeyStartsAt = start + Dissolve.ends / Dissolve.pace(reduceMotion: reduceMotion) - Dissolve.handoff
+        stage = .emptying
     }
 
     // MARK: Return
@@ -310,8 +356,12 @@ final class Session {
         farewells = []
         savedLights = []
         trails = []
+        notice = nil
+        dealt = []
         firstThoughtsShown = 0
+        releases = 0
         enteredAt = nil
+        dissolvesAt = nil
         journeyStartsAt = nil
         rescuedAt = nil
     }
@@ -320,7 +370,6 @@ final class Session {
     /// Starts inside the descent, for checking one moment without sitting through the rest.
     func jump(toJourney time: TimeInterval) {
         world = LaunchOptions.world ?? chooseWorld()
-        firstThoughtsShown = Thought.first.count
         enteredAt = elapsed - 10
         journeyStartsAt = elapsed - time
         stage = .journey

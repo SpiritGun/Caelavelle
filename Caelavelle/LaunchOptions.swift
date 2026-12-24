@@ -5,7 +5,7 @@ import Foundation
 ///     -entranceTime 5    hold the entrance light at 5 seconds
 ///     -journeyTime 48    start inside the descent, 48 seconds after the countdown began
 ///     -world 8           the world to end in, by its number in `World`
-///     -freshStart        ignore thoughts saved earlier, and save none
+///     -freshStart        ignore thoughts saved earlier, save none, and always deal the same three
 enum LaunchOptions {
     #if DEBUG
     static let entranceTime = number(after: "-entranceTime")

@@ -93,7 +93,11 @@ final class JourneyTests: XCTestCase {
                     let time = Double(step) * 0.3
                     var strokes = scene.journey(at: time, visibility: Farewell(stage: .releasing, since: 130).visibility(at: time))
                     strokes += scene.rescue(at: time, shade: 0.5)
-                    if time <= 3.3 { strokes += scene.trail(from: CGPoint(x: 100, y: 200), age: time) }
+                    if time <= 9 {
+                        strokes += scene.trail(from: CGPoint(x: 100, y: 200), serial: step, age: time)
+                        let orb = Orb.place(home: CGPoint(x: 200, y: 600), glow: 0.3, dissolve: time, in: size, reduceMotion: reduceMotion)
+                        strokes += scene.dissolve(at: time, orb: orb)
+                    }
                     for sprite in strokes.flatMap(\.sprites) {
                         let values = [sprite.center.x, sprite.center.y, sprite.axisX.x, sprite.axisY.y, sprite.alpha]
                         XCTAssertTrue(values.allSatisfy(\.isFinite), "\(time)")
@@ -106,16 +110,82 @@ final class JourneyTests: XCTestCase {
 
     func testThoughtsStayOnScreenWhileTheyWander() {
         for size in screens {
-            for slot in ThoughtLayout.slots.indices {
-                for step in 0..<200 {
-                    let point = ThoughtLayout.center(slot: slot, appearedAt: 0, isCustom: true, at: Double(step) * 0.2,
-                                                     in: size, reduceMotion: false)
-                    let halfWidth = size.width * 0.39 / 2
-                    XCTAssertGreaterThan(point.x - halfWidth, 0)
-                    XCTAssertLessThan(point.x + halfWidth, size.width)
+            for _ in 0..<20 {
+                var layout = ThoughtLayout()
+                let floor = Double(size.height) - 210
+                layout.fit(size: size, floor: floor, at: 0)
+                for slot in layout.slots.indices {
+                    let thought = Thought(id: UUID(), label: "", slot: slot, appearedAt: 0, isCustom: true)
+                    for step in 0..<100 {
+                        let star = layout.star(of: thought, at: Double(step) * 0.2, reduceMotion: false)
+                        let halfWidth = size.width * 0.42 / 2
+                        XCTAssertGreaterThan(star.x - halfWidth, 0)
+                        XCTAssertLessThan(star.x + halfWidth, size.width)
+                        XCTAssertGreaterThan(star.y, 68)
+                        XCTAssertLessThan(star.y + 40, floor + 12)
+                    }
                 }
+                let first = layout.slots.prefix(3)
+                XCTAssertEqual(Set(first.map { Int($0.row) }).count, 3, "One star to a row")
             }
         }
+    }
+
+    func testStarsMoveSmoothlyWhenTheKeyboardRises() {
+        var layout = ThoughtLayout()
+        layout.fit(size: screens[1], floor: 660, at: 0)
+        let thought = Thought(id: UUID(), label: "", slot: 2, appearedAt: 0, isCustom: false)
+        let before = layout.star(of: thought, at: 5, reduceMotion: true)
+        layout.fit(size: screens[1], floor: 380, at: 5)
+        XCTAssertEqual(layout.star(of: thought, at: 5, reduceMotion: true).y, before.y, accuracy: 1e-6)
+        XCTAssertLessThan(layout.star(of: thought, at: 6, reduceMotion: true).y, 380)
+    }
+
+    // MARK: The empty sky
+
+    func testTheTenTakesOverWhereTheOrbLeavesIt() throws {
+        for reduceMotion in [false, true] {
+            let scene = scene(reduceMotion: reduceMotion)
+            let orb = Orb.place(home: CGPoint(x: 201, y: 750), glow: 0.5, dissolve: Dissolve.ends, in: scene.size, reduceMotion: reduceMotion)
+            XCTAssertEqual(orb.center.y, scene.size.height / 2, accuracy: 1e-6)
+            XCTAssertEqual(orb.opacity, 0, accuracy: 1e-6)
+            let last = try XCTUnwrap(scene.dissolve(at: Dissolve.ends, orb: orb).first { $0.ink == .dissolvingNumber }).motion
+            let next = try XCTUnwrap(scene.journey(at: Dissolve.handoff).first { $0.ink == .number(10) }).motion
+            XCTAssertEqual(last.size, next.size, accuracy: 1e-4)
+            XCTAssertEqual(last.progress, next.progress, accuracy: 1e-6)
+            XCTAssertEqual(last.alpha, next.alpha, accuracy: 1e-6)
+        }
+    }
+
+    // MARK: Nightly thoughts
+
+    func testEveryNightDealsThreeNewThoughts() {
+        XCTAssertEqual(Set(Nightly.thoughts).count, 220)
+        XCTAssertTrue(Nightly.thoughts.allSatisfy { !$0.isEmpty && $0.count <= Thought.limit })
+        var nightly = Nightly(), random = SystemRandomNumberGenerator(), seen: [String] = [], last: [String] = []
+        for night in 0..<73 {
+            let hand = nightly.deal(for: "\(night)", using: &random)
+            XCTAssertEqual(Set(hand).count, 3)
+            XCTAssertTrue(Set(hand).isDisjoint(with: last))
+            XCTAssertEqual(nightly.deal(for: "\(night)", using: &random), hand, "The same thoughts all night")
+            if night < 40 {
+                XCTAssertEqual(hand.filter { $0.hasSuffix("?") }.count, 1)
+                XCTAssertEqual(hand.filter { !$0.hasSuffix("?") && !$0.contains(" ") }.count, 1)
+            }
+            seen += hand
+            last = hand
+        }
+        XCTAssertEqual(Set(seen).count, 219, "Nothing comes back before the whole list has been seen")
+    }
+
+    func testANightLastsUntilFive() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
+        func night(_ text: String) -> String {
+            Nightly.night(of: ISO8601DateFormatter().date(from: text) ?? .distantPast, calendar: calendar)
+        }
+        XCTAssertEqual(night("2026-12-24T23:00:00+05:30"), night("2026-12-25T04:59:00+05:30"))
+        XCTAssertNotEqual(night("2026-12-25T04:59:00+05:30"), night("2026-12-25T05:01:00+05:30"))
     }
 
     // MARK: Artwork
