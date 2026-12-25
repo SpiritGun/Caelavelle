@@ -30,7 +30,14 @@ enum Dissolve {
     /// The 10 is already on its way when its stars have gathered.
     static let handoff: TimeInterval = 0.18 * Journey.numeralTravels
 
-    static func captionOpacity(at age: TimeInterval) -> Double { 1 - ease(age - 0.42) }
+    /// The words above the orb. One line has gone before the next appears, and both are gone before the orb rises.
+    /// `quiet` counts from the last thought, `age` is negative until the dissolve begins.
+    static func caption(quiet: TimeInterval, age: TimeInterval) -> (text: String, opacity: Double) {
+        guard age >= 0 else {
+            return ("Your mind is empty now…", ease((quiet - 0.2) / 0.7) * (1 - ease((age + 0.45) / 0.4)))
+        }
+        return ("Journeying into sleep…", ease(age / 0.35) * (1 - ease((age - 0.85) / 0.65)))
+    }
     static func savedLightOpacity(at age: TimeInterval) -> Double { 1 - min(1, max(0, (age - lifts) / 3.1)) }
 
     /// Progress of the 10 towards the viewer. Negative at first, so that it never changes speed.
@@ -41,8 +48,7 @@ enum Dissolve {
 
 /// The glowing orb that sends a thought into the sky.
 enum Orb {
-    /// Half of the 58 points it measures in the controls.
-    static let radius = 29.0
+    static let radius = 23.0
 
     /// How brightly it glows, from 0 to 1, in a slow rhythm of its own.
     static func glow(at time: TimeInterval, reduceMotion: Bool) -> Double {

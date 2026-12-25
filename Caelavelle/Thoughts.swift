@@ -73,7 +73,7 @@ struct ThoughtLayout {
             let blend = ease((progress - from.at) / (to.at - from.at))
             drift = (from.x + (to.x - from.x) * blend, from.y + (to.y - from.y) * blend)
         }
-        let space = max(240, bottom(at: time) - Self.ceiling)
+        let space = max(120, bottom(at: time) - Self.ceiling)
         return CGPoint(x: Double(size.width) * (home.x + drift.x),
                        y: Self.ceiling + home.row * space / 4 - 10 + drift.y)
     }

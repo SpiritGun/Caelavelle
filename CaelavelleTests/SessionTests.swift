@@ -204,6 +204,15 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.stage, .journey)
         XCTAssertNil(session.dissolveAge)
         XCTAssertEqual(session.journeyTime ?? -1, Dissolve.handoff + 0.01, accuracy: 1e-6)
+
+        // Nothing that has faded may come back while the controls are taken away.
+        for _ in 0..<20 {
+            let age = session.orbAge
+            XCTAssertEqual(Orb.place(home: .zero, glow: 1, dissolve: age, in: .zero, reduceMotion: false).opacity, 0)
+            XCTAssertEqual(Dissolve.caption(quiet: session.quiet, age: age ?? -1).opacity, 0)
+            XCTAssertEqual(Dissolve.savedLightOpacity(at: age ?? 0), 0)
+            pass(0.1, in: session)
+        }
         XCTAssertNotNil(session.world)
     }
 

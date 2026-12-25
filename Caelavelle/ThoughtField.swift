@@ -37,7 +37,7 @@ struct ThoughtField: View {
     /// Rises to its place in the sky, and fades as the orb sets out for the middle.
     @ViewBuilder
     private func savedLight(_ light: Departure, index: Int, now: TimeInterval, size: CGSize) -> some View {
-        let fade = Dissolve.savedLightOpacity(at: session.dissolveAge ?? 0)
+        let fade = Dissolve.savedLightOpacity(at: session.orbAge ?? 0)
         if fade > 0 {
             let progress = session.reduceMotion ? 1 : min(1, (now - light.leftAt) / 2.6)
             let travel = 1 - pow(1 - progress, 3)

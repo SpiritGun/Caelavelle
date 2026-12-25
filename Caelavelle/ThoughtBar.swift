@@ -24,41 +24,51 @@ struct ThoughtBar: View {
     @State private var isHintVisible = true
     @FocusState private var isWriting: Bool
 
-    private var isEmptying: Bool { session.stage == .emptying }
+    /// The controls have closed for the night. Stays true while this view is on its way out.
+    private var isEmptying: Bool { session.stage != .thoughts }
 
     var body: some View {
-        VStack(spacing: 13) {
+        VStack(spacing: 18) {
+            // Never both at once: the line to write on is gone before the first words appear.
             ZStack {
-                if isEmptying { caption } else { field }
+                field
+                    .opacity(isEmptying ? 0 : 1)
+                    .disabled(isEmptying)
+                    .accessibilityHidden(isEmptying)
+                if isEmptying { caption }
             }
-            .frame(minHeight: 40)
+            .frame(height: 40)
             orb
             Text(hintText)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color(hex: 0xeddac1))
                 .shadow(color: .black, radius: 3)
-                .lineLimit(2)
-                .frame(minHeight: 24)
-                .padding(.top, 6)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(height: 24)
                 .opacity(isHintVisible && !isEmptying ? 1 : 0)
                 .accessibilityIdentifier("hint")
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(maxWidth: 470)
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
         .background {
             GeometryReader { geometry in
                 Color.clear.onChange(of: geometry.frame(in: .global).minY, initial: true) { _, top in
-                    session.fitThoughts(above: Double(top) - 12)
+                    session.fitThoughts(above: Double(top) - 28)
                 }
             }
         }
+        // Closing is a cut, not a cross-fade: everything that should fade does so by its own clock.
+        .opacity(session.stage.showsThoughts ? 1 : 0)
+        .animation(nil, value: session.stage)
         .task(id: hint) { await tell(hint) }
         .onChange(of: session.pressedThought) { _, pressed in holdChanged(isHolding: pressed != nil) }
         .onChange(of: session.notice?.number) { _, _ in noticeChanged() }
         .onChange(of: session.stage) { _, _ in
-            guard isEmptying else { return }
+            guard session.stage == .emptying else { return }
             draft = ""
             isWriting = false
             AccessibilityNotification.Announcement("Your mind is empty now").post()
@@ -74,7 +84,6 @@ struct ThoughtBar: View {
             .foregroundStyle(Color(hex: 0xfff4e2))
             .tint(Color(hex: 0xffe1a4))
             .shadow(color: Color(hex: 0xffdc8f).opacity(0.33), radius: 9)
-            .frame(minHeight: 40)
             .submitLabel(.done)
             .autocorrectionDisabled()
             .focused($isWriting)
@@ -118,7 +127,7 @@ struct ThoughtBar: View {
                 let home = CGPoint(x: frame.midX, y: frame.midY)
                 TimelineView(.animation(paused: isPaused)) { _ in
                     let glow = Orb.glow(at: session.elapsed, reduceMotion: session.reduceMotion)
-                    let place = Orb.place(home: home, glow: glow, dissolve: session.dissolveAge, in: session.layout.size,
+                    let place = Orb.place(home: home, glow: glow, dissolve: session.orbAge, in: session.layout.size,
                                           reduceMotion: session.reduceMotion)
                     OrbView(glow: glow)
                         .scaleEffect(place.scale)
@@ -127,7 +136,7 @@ struct ThoughtBar: View {
                 }
                 .onChange(of: home, initial: true) { _, home in session.orbHome = home }
             }
-            .frame(width: 58, height: 58)
+            .frame(width: Orb.radius * 2, height: Orb.radius * 2)
             .contentShape(Circle())
         }
         .buttonStyle(OrbButtonStyle())
@@ -141,12 +150,14 @@ struct ThoughtBar: View {
 
     private var caption: some View {
         TimelineView(.animation(paused: isPaused)) { _ in
-            let age = session.dissolveAge
-            Text(age == nil ? "Your mind is empty now…" : "Journeying into sleep…")
+            let words = Dissolve.caption(quiet: session.quiet, age: session.orbAge ?? -1)
+            Text(words.text)
                 .font(.custom("Georgia-Italic", size: 21))
                 .foregroundStyle(Color(hex: 0xf1dfc2))
                 .shadow(color: Color(hex: 0xffdc8f).opacity(0.33), radius: 9)
-                .opacity(Dissolve.captionOpacity(at: age ?? 0))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .opacity(words.opacity)
         }
         .accessibilityIdentifier("caption")
     }
@@ -232,7 +243,7 @@ private struct OrbView: View {
     /// From 0 to 1.
     let glow: Double
 
-    private let size: CGFloat = 58
+    private let size = CGFloat(Orb.radius * 2)
     private let amber = Color(hex: 0xffba54)
 
     var body: some View {
@@ -242,7 +253,7 @@ private struct OrbView: View {
             ring
             Sparkle()
                 .fill(Color(hex: 0xffedc0))
-                .frame(width: 28, height: 28)
+                .frame(width: 21, height: 21)
                 .shadow(color: Color(hex: 0xffbc50), radius: 1.5 + 3 * glow)
                 .opacity(0.68 + 0.32 * glow)
         }
@@ -252,14 +263,14 @@ private struct OrbView: View {
     /// The light around the orb. The part behind the glass stays clear.
     private var halo: some View {
         let stops: [Gradient.Stop] = [
-            Gradient.Stop(color: .clear, location: 0.42),
-            Gradient.Stop(color: amber.opacity(0.17), location: 0.43),
+            Gradient.Stop(color: .clear, location: 0.47),
+            Gradient.Stop(color: amber.opacity(0.17), location: 0.48),
             Gradient.Stop(color: amber.opacity(0.05), location: 0.68),
             Gradient.Stop(color: .clear, location: 1)
         ]
         return Circle()
-            .fill(RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: size * 1.18))
-            .frame(width: size * 2.36, height: size * 2.36)
+            .fill(RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: size * 1.05))
+            .frame(width: size * 2.1, height: size * 2.1)
             .opacity(0.35 + 0.65 * glow)
     }
 
@@ -285,7 +296,7 @@ private struct OrbView: View {
         let tilt = Angle(degrees: -29 + 10 * glow), scale = CGFloat(0.94 + 0.11 * glow)
         return Ellipse()
             .stroke(Color(hex: 0xffe0a6).opacity(0.5), lineWidth: 1)
-            .frame(width: size + 32, height: size - 32)
+            .frame(width: size + 24, height: size - 26)
             .rotationEffect(tilt)
             .scaleEffect(scale)
             .opacity(0.48 + 0.52 * glow)

@@ -77,6 +77,7 @@ final class Session {
     @ObservationIgnored private var firstThoughtsShown = 0
     @ObservationIgnored private var enteredAt: TimeInterval?
     @ObservationIgnored private var releases = 0
+    @ObservationIgnored private var emptiedAt: TimeInterval?
     @ObservationIgnored private var dissolvesAt: TimeInterval?
     @ObservationIgnored private var journeyStartsAt: TimeInterval?
     @ObservationIgnored private var rescuedAt: TimeInterval?
@@ -101,9 +102,16 @@ final class Session {
     var journeyTime: TimeInterval? { stage == .emptying ? nil : journeyStartsAt.map { elapsed - $0 } }
     /// How far the empty sky has dissolved, in the seconds of `Dissolve`. Nil before and after.
     var dissolveAge: TimeInterval? {
-        guard stage == .emptying, let dissolvesAt, elapsed >= dissolvesAt else { return nil }
-        return (elapsed - dissolvesAt) * Dissolve.pace(reduceMotion: reduceMotion)
+        guard stage == .emptying, let orbAge, orbAge >= 0 else { return nil }
+        return orbAge
     }
+    /// The same clock from the last thought until the night is over: negative while the stars still fall, and
+    /// running on after the dissolve, so that what has faded away can never come back for a moment.
+    var orbAge: TimeInterval? {
+        dissolvesAt.map { (elapsed - $0) * Dissolve.pace(reduceMotion: reduceMotion) }
+    }
+    /// Seconds since the last thought left.
+    var quiet: TimeInterval { emptiedAt.map { elapsed - $0 } ?? 0 }
     /// How long the pressed thought has been held, as a share of the time it takes to save it.
     var holdProgress: Double { pressedThought == nil ? 0 : min(1, (elapsed - thoughtPressedAt) / Self.saveThreshold) }
     var rescueTime: TimeInterval? { rescuedAt.map { elapsed - $0 } }
@@ -327,6 +335,7 @@ final class Session {
         guard thoughts.isEmpty, firstThoughtsShown == dealt.count else { return }
         let lastGlow = trails.map { $0.leftAt + Fall(serial: $0.serial, reduceMotion: reduceMotion).ends }.max() ?? elapsed
         let start = max(lastGlow, elapsed + Dissolve.quiet(reduceMotion: reduceMotion))
+        emptiedAt = elapsed
         dissolvesAt = start
         journeyStartsAt = start + Dissolve.ends / Dissolve.pace(reduceMotion: reduceMotion) - Dissolve.handoff
         stage = .emptying
@@ -361,6 +370,7 @@ final class Session {
         firstThoughtsShown = 0
         releases = 0
         enteredAt = nil
+        emptiedAt = nil
         dissolvesAt = nil
         journeyStartsAt = nil
         rescuedAt = nil

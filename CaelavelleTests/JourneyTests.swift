@@ -157,6 +157,15 @@ final class JourneyTests: XCTestCase {
         }
     }
 
+    func testTheWordsAreGoneBeforeTheOrbRises() {
+        XCTAssertEqual(Dissolve.caption(quiet: 0, age: -8).opacity, 0)
+        XCTAssertEqual(Dissolve.caption(quiet: 2, age: -6).opacity, 1)
+        XCTAssertEqual(Dissolve.caption(quiet: 8, age: -0.01).opacity, 0, accuracy: 1e-9)
+        XCTAssertEqual(Dissolve.caption(quiet: 8, age: 0).opacity, 0)
+        XCTAssertEqual(Dissolve.caption(quiet: 9, age: 0.6).opacity, 1)
+        XCTAssertEqual(Dissolve.caption(quiet: 9, age: Dissolve.lifts).opacity, 0)
+    }
+
     // MARK: Nightly thoughts
 
     func testEveryNightDealsThreeNewThoughts() {
