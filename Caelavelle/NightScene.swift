@@ -5,13 +5,21 @@ enum Picture: Hashable, CaseIterable {
     case cloudA, cloudB, bed, quilt, zed, scenery, sleeper, blanket, lamp, inhale, exhale
     /// The whole sleeper and their surroundings as they look when they arrive.
     case arrival
+    case crescent, eyelid, spark
+    case silverHalo, milkyWay, aurora
+    /// The words of the title.
+    case title
 }
 
 /// How a group of sprites is painted.
 enum Ink: Hashable {
     case fill, speck, dot, glow
     /// Like `dot` and `glow`, but adding light.
-    case brightDot, brightGlow
+    case brightDot, brightGlow, brightSpeck
+    /// A wide, very soft glow, over what is behind it or adding light.
+    case bloom, brightBloom
+    /// A thin circle of light, and one strip of an aurora.
+    case brightRing, brightCurtain
     /// A soft ring of pressure, and a small four-pointed star.
     case brightWave, brightStar
     case picture(Picture), brightPicture(Picture)
@@ -19,10 +27,14 @@ enum Ink: Hashable {
     case sweptPicture(Picture)
     /// Out of focus: the shape holds the radius as a share of the picture.
     case softPicture(Picture)
+    /// Lettering out of focus, like `softPicture`.
+    case softLettering(Picture)
+    /// Whole-screen layers: the depth behind the moon, the violet between two scenes, and the mist.
+    case moonDepth, violet, mist
+    /// Points of light inside the crescent, and the glow of the circle.
+    case glints, circleGlow
     /// Swarms that the GPU moves by itself.
-    case number(Int), phraseGrains, phraseLights, arrivalGrains, ring(Int)
-    /// The strands bound to the orb, the lights that run along them, and the orb turning into the 10.
-    case tethers, tetherLights, dissolvingNumber
+    case number(Int), phraseGrains, phraseLights, arrivalGrains, ring(Int), streaks, figure, circle
 }
 
 struct Brushstroke {
@@ -78,7 +90,7 @@ private struct Easel {
     }
 }
 
-/// Composes everything in front of the title and the star field, back to front.
+/// Composes every scene, back to front, apart from the light behind the title.
 /// Only arithmetic: it turns a moment into sprites and knows nothing about Metal.
 struct NightScene {
     let size: CGSize
@@ -161,28 +173,203 @@ struct NightScene {
                 Brushstroke(ink: .brightStar, sprites: stars)]
     }
 
-    // MARK: The empty sky
+    /// Lights of the thoughts kept for tomorrow, rising to their places. `departures` holds the age of each.
+    func savedLights(_ departures: [(from: CGPoint, age: TimeInterval)], opacity: Double) -> [Brushstroke] {
+        guard opacity > 0 else { return [] }
+        var glows: [Sprite] = [], specks: [Sprite] = []
+        for (index, light) in departures.enumerated() {
+            let p = reduceMotion ? 1 : ease(light.age / 2.6), home = ThoughtLayout.savedLight(index, in: size)
+            let x = Double(light.from.x) + Double(home.x - light.from.x) * p
+            let y = Double(light.from.y) + Double(home.y - light.from.y) * p, side = 3 - 2 * p
+            glows.append(.glow(x: x, y: y, radius: 9 * (1 - 0.5 * p), alpha: 0.65 * 0.333 * opacity, color: rgb(0xffcf89), falloff: Self.linear))
+            specks.append(.speck(x: x - side / 2, y: y - side / 2, size: side, alpha: 0.65 * opacity, color: rgb(0xffe3a8)))
+        }
+        return [Brushstroke(ink: .glow, sprites: glows), Brushstroke(ink: .speck, sprites: specks)]
+    }
 
-    /// The strands of light reach for the orb and draw it in, while it dissolves into the stars of the 10.
-    func dissolve(at age: TimeInterval, orb: Orb.Place) -> [Brushstroke] {
-        // The same size, speed and strength as the number that takes over from here.
-        let progress = Dissolve.numeralProgress(at: age)
-        var motion = number(10, progress: progress, alpha: Self.numeralAlpha(at: Dissolve.numeralProgress(at: Dissolve.ends))).motion
-        motion.middle = SIMD2(Float(orb.center.x), Float(orb.center.y))
-        motion.stretch = SIMD2(repeating: Float(Orb.radius * orb.scale))
-        motion.time = Float(age)
+    /// A glow that fades evenly from its middle to its edge.
+    private static let linear: SIMD4<Float> = [0.25, 0.75, 0.75, 0.25]
+
+    // MARK: The moon
+
+    /// The living crescent, its closed eye and the diamond. `flight` is how far the stars have streamed,
+    /// `cover` how far everything has already sunk into the violet.
+    func moon(at t: TimeInterval, flight: Double, cover: Double) -> [Brushstroke] {
+        let side = Moon.side(in: size), scale = side / 1024, pulse = 0.5 + 0.5 * sin(t * 0.98)
+        let art = Easel(x: width / 2 - side / 2, y: height / 2 - side / 2).scaled(scale)
+        let blur = reduceMotion ? 0 : cover * cover * 13 / side
+        func layer(_ picture: Picture, _ easel: Easel, alpha: Double) -> Brushstroke {
+            var sprite = easel.image(0, 0, 1024, 1024, alpha: alpha)
+            sprite.shape.x = Float(blur)
+            return Brushstroke(ink: blur * side < 0.2 ? .picture(picture) : .softPicture(picture), sprites: [sprite])
+        }
+
+        var stream = Motion()
+        stream.middle = SIMD2(Float(width / 2), Float(height / 2))
+        stream.stretch = stream.middle
+        stream.size = Float(side)
+        stream.time = Float(flight)
+        stream.progress = Float(cover)
+        stream.isStill = reduceMotion ? 1 : 0
+
+        let crescent = art.moved(512, 495).scaled(0.996 + 0.008 * pulse).moved(-512, -495)
+        let lid = art.moved(605, 515 + 2 * sin(t * 0.78)).scaled(1, 0.98 + 0.035 * pulse).moved(-605, -515)
+        let spark = art.moved(615, 352).scaled(0.88 + 0.19 * pulse).moved(-615, -352)
+        var lidGlow = lid.image(0, 0, 1024, 1024, alpha: 0.4 * (0.8 + 0.19 * pulse))
+        lidGlow.shape.x = Float(max(blur, 2.5 / side))
+
+        var glints = crescent.image(0, 0, 1024, 1024, alpha: 1 - cover)
+        glints.shape.x = Float(t)
+
+        let diamond = Moon.diamond(in: size), breath = reduceMotion ? 0.5 : ease(0.5 - 0.5 * cos(t / 6 * 2 * .pi))
+        let near = max(76, side * 0.19) * 0.4 * (0.77 + 0.43 * breath)
+        let glows: [Sprite] = [
+            .glow(x: Double(diamond.x), y: Double(diamond.y), radius: side * (0.06 + 0.038 * pulse),
+                  alpha: 0.09 + 0.1 * pulse, color: rgb(0xfff2d6), falloff: [0.2, 0.459, 0.6, 0.2295]),
+            .glow(x: Double(diamond.x), y: Double(diamond.y), radius: near * 0.65 * 1.414,
+                  alpha: 0.04 + 0.17 * breath, color: rgb(0xfff2d6), falloff: Self.linear)
+        ]
+        return [Brushstroke(ink: .moonDepth, sprites: [.cover(size, color: .one, alpha: 1)]),
+                Brushstroke(ink: .streaks, motion: stream),
+                layer(.crescent, crescent, alpha: 0.91 + 0.085 * pulse),
+                Brushstroke(ink: .glints, sprites: [glints]),
+                Brushstroke(ink: .softPicture(.eyelid), sprites: [lidGlow]),
+                layer(.eyelid, lid, alpha: 0.8 + 0.19 * pulse),
+                layer(.spark, spark, alpha: 0.79 + 0.21 * pulse),
+                Brushstroke(ink: .brightGlow, sprites: glows)]
+    }
+
+    /// Matte violet between two scenes.
+    func violet(_ alpha: Double) -> [Brushstroke] {
+        alpha > 0 ? [Brushstroke(ink: .violet, sprites: [.cover(size, color: .one, alpha: alpha)])] : []
+    }
+
+    func black(_ alpha: Double) -> [Brushstroke] {
+        alpha > 0 ? [Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0), alpha: alpha)])] : []
+    }
+
+    // MARK: The sky of thoughts
+
+    /// Three skies that melt into one another behind a figure that breathes. `dissolved` runs from 0 to 1.
+    func sky(at time: TimeInterval, figure: ThoughtLayout.Figure, dissolved: Double) -> [Brushstroke] {
+        let t = reduceMotion ? 0 : time
+        let breath = 0.5 - 0.5 * cos(t * 0.785), cx = width / 2, cy = figure.heart, s = figure.scale
+        let resting = ThoughtLayout.restingFigure(in: size)
+        let lift = cy - resting.heart
+
+        // Each sky takes 20 seconds to become the next.
+        let phase = (t / 20).truncatingRemainder(dividingBy: 3), old = Int(phase), next = (old + 1) % 3
+        let blend = (1 - cos(.pi * (phase - Double(old)))) / 2
+        func painting(_ index: Int, _ alpha: Double) -> Brushstroke {
+            .picture(SkyPainting.pictures[index], Easel(x: 0, y: lift).image(0, 0, width, height, alpha: alpha))
+        }
+        var strokes = [Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0x070b16), alpha: 1)]), painting(old, 1)]
+        if blend > 0 { strokes.append(painting(next, blend)) }
+
+        var specks: [Sprite] = [], blooms: [Sprite] = [], flares: [Sprite] = []
+        func flare(_ x: Double, _ y: Double, _ radius: Double, _ alpha: Double) {
+            blooms.append(.glow(x: x, y: y, radius: radius * 3.8, alpha: alpha * 0.37, color: rgb(0xfff9e7)))
+            let a = Float(radius * 0.74), b = Float(radius)
+            flares.append(Sprite(center: [Float(x), Float(y)], axisX: [a + 1, 0], axisY: [0, b + 1], alpha: Float(alpha),
+                                 color: rgb(0xfffbef), shape: [a, b, a + 1, b + 1]))
+        }
+        for (index, star) in Presence.shared.stars.enumerated() {
+            let x = star.x * width + cos(star.phase + t * 0.15) * 4, y = star.y * height + sin(star.phase + t * 0.16) * 5
+            let alpha = star.strength * (0.39 + 0.23 * sin(star.phase + t * 0.75))
+            specks.append(.speck(x: x, y: y, size: star.strength * 1.4, alpha: alpha, color: .one))
+            if index % 19 == 0, abs(star.x - 0.5) > 0.19 { flare(x, y, 2 + star.strength * 5, min(1, alpha + 0.14)) }
+        }
+        blooms.append(.glow(x: cx, y: cy, radius: s * 33, alpha: 0.04 + 0.03 * breath, color: rgb(0xcad7ef)))
+        let halo = next == 0 ? blend : old == 0 ? 1 - blend : 0
+        if halo > 0 { flare(cx, middleOfHalo(cy, resting), 1.8 * resting.scale, halo * (0.77 + 0.2 * breath)) }
+        strokes += [Brushstroke(ink: .brightSpeck, sprites: specks), Brushstroke(ink: .brightBloom, sprites: blooms),
+                    Brushstroke(ink: .brightStar, sprites: flares)]
+
+        // A little darkness behind the figure keeps it clear of the brighter skies.
+        let shade = 0.34 + 0.24 * pow(max(0, cos((t - 20) * .pi / 30)), 2), light = 1 - ease(dissolved / 0.55)
+        strokes.append(Brushstroke(ink: .bloom, sprites: [
+            .glow(x: cx, y: cy - 7 * s, radius: 28 * s, alpha: shade, color: rgb(0x04060e))
+        ]))
+        guard dissolved < 1 else { return strokes }
+
+        let top = cy - (44 + 0.72 * breath) * s
+        let glows: [Sprite] = [
+            (0.0, 43.0, 46.0, 41.0, 0.07 + breath * 0.035), (0, 35, 28, 32, 0.26 + breath * 0.14),
+            (0, 55, 34, 18, 0.14 + breath * 0.07), (0, 56, 8, 7, 0.24 + 0.08 * breath)
+        ].map { x, y, rx, ry, alpha in
+            var glow = Sprite.glow(x: cx + x * s, y: top + y * s, radius: rx * s, alpha: light * alpha * 0.43, color: .one, falloff: Self.linear)
+            glow.axisY = [0, Float(ry * s)]
+            return glow
+        }
+        var motion = Motion()
+        motion.middle = SIMD2(Float(cx), Float(top))
+        motion.size = Float(s)
+        motion.alpha = Float(breath)
+        motion.progress = Float(dissolved)
+        motion.time = Float(t)
+        motion.front = Float(44 + (height / 2 - cy) / s) // where the dust gathers as it goes
+        motion.isStill = reduceMotion ? 1 : 0
+        blooms = []
+        flares = []
+        flare(cx, cy + s * (12 - 1.3 * breath), s * (0.98 + 0.2 * breath), 0.4 * light)
+        return strokes + [Brushstroke(ink: .brightGlow, sprites: glows), Brushstroke(ink: .figure, motion: motion),
+                          Brushstroke(ink: .brightBloom, sprites: blooms), Brushstroke(ink: .brightStar, sprites: flares)]
+    }
+
+    /// The star at the top of the silver halo, which was painted for the resting figure.
+    private func middleOfHalo(_ heart: Double, _ resting: ThoughtLayout.Figure) -> Double { heart - resting.scale * 36 }
+
+    func mist(at age: TimeInterval) -> [Brushstroke] {
+        let down = Mist.down(at: age, reduceMotion: reduceMotion)
+        guard age > 0, down < 1 else { return [] }
+        var sheet = Sprite.cover(size, color: .one, alpha: 1)
+        sheet.shape = [Float(Mist.up(at: age, reduceMotion: reduceMotion)), Float(down), reduceMotion ? 0 : Float(age * 3), 0]
+        return [Brushstroke(ink: .mist, sprites: [sheet])]
+    }
+
+    // MARK: Falling into Sleep
+
+    /// Darkness falls over the light, the letters stay warm for a while, then travel into one breathing circle.
+    func title(at t: TimeInterval) -> [Brushstroke] {
+        let look = Title.look(at: t, reduceMotion: reduceMotion)
         var strokes: [Brushstroke] = []
-        if age < 6.15 { strokes += [Brushstroke(ink: .tethers, motion: motion), Brushstroke(ink: .tetherLights, motion: motion)] }
-        if age > 2.45 { strokes.append(Brushstroke(ink: .dissolvingNumber, motion: motion)) }
-        return strokes
+        if look.dark > 0 {
+            strokes.append(Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0x030306), alpha: look.dark)]))
+        }
+        if look.ink > 0 {
+            let easel = Easel(x: width / 2, y: height / 2).scaled(look.scale)
+            var letters = easel.image(-width / 2, -height / 2, width, height, alpha: look.ink)
+            letters.color = rgb(0xeadac4)
+            var glow = letters
+            glow.color = rgb(0xffe1be)
+            glow.alpha *= 0.34
+            glow.shape.x = Float(3.5 / width)
+            strokes += [Brushstroke(ink: .softLettering(.title), sprites: [glow]), .picture(.title, letters)]
+        }
+        return strokes + circle(at: t)
+    }
+
+    private func circle(at t: TimeInterval) -> [Brushstroke] {
+        guard t > 13, t < 29 else { return [] }
+        let alpha = ease((t - 13) / 2.3) * (1 - ease((t - 24.3) / 4.7)), beat = reduceMotion ? 0 : sin((t - 21) * 0.91)
+        let radius = short * 0.208 * (1 + 0.032 * beat + 0.09 * ease((t - 24) / 5))
+        var motion = Motion()
+        motion.middle = SIMD2(Float(width / 2), Float(height / 2))
+        motion.stretch = SIMD2(Float(width), Float(height))
+        motion.size = Float(radius)
+        motion.feather = Float(max(0.52, min(1.9, short / 430)))
+        motion.alpha = Float(alpha * (reduceMotion ? ease((t - 14.5) / 7.5) : 1))
+        motion.time = Float(t)
+        motion.isStill = reduceMotion ? 1 : 0
+        return [Brushstroke(ink: .circleGlow, sprites: [
+            .glow(x: width / 2, y: height / 2, radius: radius * 2.25, alpha: ease((t - 15) / 7) * alpha * (0.91 + 0.08 * beat), color: .one)
+        ]), Brushstroke(ink: .circle, motion: motion)]
     }
 
     // MARK: 3 AM Rescue
 
-    func rescue(at t: TimeInterval, shade: Double, visibility: Farewell.Visibility = .init()) -> [Brushstroke] {
-        let black = shade + (1 - shade) * ease(t / Rescue.titleGone)
-        return [Brushstroke(ink: .fill, sprites: [.cover(size, color: rgb(0), alpha: black)])]
-            + dream(at: t, arrival: Rescue.arrival, visibility: visibility, isRescue: true)
+    func rescue(at t: TimeInterval, visibility: Farewell.Visibility = .init()) -> [Brushstroke] {
+        black(0.68 + 0.32 * ease(t / Rescue.titleGone)) + dream(at: t, arrival: Rescue.arrival, visibility: visibility, isRescue: true)
     }
 
     // MARK: Descent
@@ -190,7 +377,9 @@ struct NightScene {
     func journey(at t: TimeInterval, visibility: Farewell.Visibility = .init()) -> [Brushstroke] {
         guard t >= 0 else { return [] }
         if let numeral = Journey.numeral(at: t) {
-            return [number(numeral.value, progress: numeral.progress, alpha: Self.numeralAlpha(at: numeral.progress))]
+            let scale = reduceMotion ? 0.21 : Journey.numeralScale(at: numeral.progress)
+            return [number(numeral.value, scale: scale, alpha: Journey.numeralAlpha(numeral.value, at: numeral.progress),
+                           progress: numeral.progress)]
         }
 
         guard t >= Journey.countdownEnds else { return [] }
@@ -205,19 +394,15 @@ struct NightScene {
         return strokes
     }
 
-    private static func numeralAlpha(at p: Double) -> Double { 0.92 * ease(p / 0.2) * (1 - ease((p - 0.8) / 0.2)) }
-
-    /// A number on its way to the viewer.
-    private func number(_ value: Int, progress: Double, alpha: Double) -> Brushstroke {
-        number(value, scale: reduceMotion ? 0.27 : Journey.numeralScale(at: progress), alpha: alpha, progress: progress)
-    }
-
+    /// A number on its way to the viewer. Its points light up one after another.
     private func number(_ value: Int, scale: Double, alpha: Double, progress: Double) -> Brushstroke {
         var motion = Motion()
         motion.middle = SIMD2(Float(width / 2), Float(height / 2))
         motion.size = Float(short * scale / 100)
         motion.alpha = Float(alpha)
         motion.progress = Float(progress)
+        // Zero is complete from the start.
+        motion.morph = value == 0 ? -9 : value == 10 ? 0.27 : 0.16
         motion.isStill = reduceMotion ? 1 : 0
         return Brushstroke(ink: .number(value), motion: motion)
     }
@@ -527,14 +712,14 @@ final class StarField {
         stars = (0..<count).map { _ in Star(z: Double.random(in: 0.05...1)) }
     }
 
-    func advance(by delta: TimeInterval, depth: Double, breath: Double, camera: CGPoint) {
+    func advance(by delta: TimeInterval, depth: Double, breath: Double) {
         let travel = max(0, depth - lastDepth) * 0.24
         lastDepth = depth
 
         let width = Double(size.width), height = Double(size.height)
-        let centerX = width / 2 - Double(camera.x)
+        let centerX = width / 2
         let lift = min(width, height) * (0.14 + 0.055 * breath) * 0.18
-        let centerY = height * (0.58 - 0.07 * depth) - Double(camera.y) - lift
+        let centerY = height * (0.58 - 0.07 * depth) - lift
         let reach = max(width, height) * 0.62 * 0.36
 
         sprites.removeAll(keepingCapacity: true)

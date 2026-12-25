@@ -40,21 +40,18 @@ enum Breath {
     }
 }
 
-/// The flight from the title into the star field, measured from the tap.
+/// The arrival in the sky of thoughts, measured from the tap on the moon.
 enum Passage {
     static func depth(at t: TimeInterval, reduceMotion: Bool) -> Double {
         reduceMotion ? 0 : ease(t / 4.2)
     }
 
-    static func titleFade(at t: TimeInterval, reduceMotion: Bool) -> Double {
-        1 - ease(reduceMotion ? t / 0.32 : (t - 0.26) / 3.05)
-    }
-
+    /// The first thoughts are in place before the violet begins to clear.
     static func thoughtAppears(_ index: Int, reduceMotion: Bool) -> TimeInterval {
-        (reduceMotion ? 0.12 : 2.38) + Double(index) * 0.13
+        Crossing.swap(reduceMotion: reduceMotion) + Double(index) * 0.13
     }
 
-    static func controlsAppear(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0.35 : 3.54 }
+    static func controlsAppear(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 1 : 3.9 }
 }
 
 /// How a dream world gathers: first the ring of stars, then the sleeper.
@@ -71,28 +68,31 @@ enum Formation {
 
 /// The descent into rest, measured from the moment the 10 sets out.
 enum Journey {
-    /// Each number comes closer for four seconds, then leaves half a second of quiet.
-    static let numeralTravels: TimeInterval = 4
-    static let numeralPause: TimeInterval = 0.5
-    static let countdownEnds = 10 * (numeralTravels + numeralPause)
+    /// Each number comes closer for six seconds. It fades out early and the next one gathers slowly,
+    /// which leaves a moment of quiet between them.
+    static let numeralTravels: TimeInterval = 6
+    static let countdownEnds = 10 * numeralTravels
     static let fieldGone = countdownEnds + 9
     static let wordsBegin = countdownEnds + 4
     static let arrival = wordsBegin + 36
     static let ready = arrival + Formation.total
 
-    /// The number on its way, or nil in the pauses and outside the countdown.
+    /// The number on its way, or nil outside the countdown.
     static func numeral(at t: TimeInterval) -> (value: Int, progress: Double)? {
         guard t >= 0, t < countdownEnds else { return nil }
-        let pass = (t / (numeralTravels + numeralPause)).rounded(.down)
-        let progress = (t - pass * (numeralTravels + numeralPause)) / numeralTravels
-        return progress < 1 ? (10 - Int(pass), progress) : nil
+        let pass = (t / numeralTravels).rounded(.down)
+        return (10 - Int(pass), t / numeralTravels - pass)
     }
 
     /// Size of a number, as a share of the screen. It approaches at the speed of the phrases, which
     /// cross their whole distance in `Affirmation.flight` seconds, and is gone before it gets too close.
     static func numeralScale(at progress: Double) -> Double {
-        let start = 0.18
-        return 0.24 * start / (start - progress * numeralTravels / Affirmation.flight)
+        0.0446 / (0.24 - progress * numeralTravels / Affirmation.flight)
+    }
+
+    /// The first number emerges more softly than the others, out of the circle.
+    static func numeralAlpha(_ value: Int, at p: Double) -> Double {
+        0.76 * ease(p / (value == 10 ? 0.64 : 0.46)) * (1 - ease((p - 0.89) / 0.11))
     }
 }
 
@@ -159,7 +159,7 @@ struct Farewell: Equatable {
     }
 }
 
-/// The return from black to the title.
+/// The return from black to the moon.
 enum Waking {
     static func duration(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 1.1 : 5.2 }
 }

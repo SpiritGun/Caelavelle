@@ -32,12 +32,13 @@ struct Timeline {
 @Observable
 final class Session {
     enum Stage: Equatable {
-        /// `emptying` is the empty sky, from the last thought until its orb has become the 10.
-        case entrance, entering, thoughts, emptying, journey, dark, rescue, waking
+        /// `emptying` is the empty sky, from the last thought until the mist rises.
+        /// `falling` is the mist and the title, until the 10 sets out.
+        case entrance, entering, thoughts, emptying, falling, journey, dark, rescue, waking
 
         var showsThoughts: Bool { self == .entering || self == .thoughts || self == .emptying }
         /// The sequences that carry on by themselves. The screen must not lock while they play.
-        var isPassive: Bool { self == .emptying || self == .journey || self == .rescue }
+        var isPassive: Bool { self == .emptying || self == .falling || self == .journey || self == .rescue }
     }
 
     enum Submission: Equatable { case accepted, empty, full, unavailable }
@@ -46,8 +47,10 @@ final class Session {
     enum Notice: Equatable { case released, saved, notSaved }
 
     nonisolated static let holdThreshold: TimeInterval = 0.65
+    /// The ring is full a moment before the thought is saved.
+    nonisolated static let ringFills: TimeInterval = 0.85
     nonisolated static let saveThreshold: TimeInterval = 0.9
-    nonisolated static let farewellDuration: TimeInterval = 1.15
+    nonisolated static let farewellDuration: TimeInterval = 0.85
 
     private(set) var stage = Stage.entrance
     private(set) var thoughts: [Thought] = []
@@ -62,8 +65,6 @@ final class Session {
     private(set) var farewell = Farewell()
     @ObservationIgnored private(set) var trails: [Departure] = []
     @ObservationIgnored private(set) var layout = ThoughtLayout()
-    /// The middle of the orb where the controls hold it.
-    @ObservationIgnored var orbHome: CGPoint?
 
     let saved: SavedThoughts
     @ObservationIgnored var reduceMotion = false
@@ -77,13 +78,10 @@ final class Session {
     @ObservationIgnored private var firstThoughtsShown = 0
     @ObservationIgnored private var enteredAt: TimeInterval?
     @ObservationIgnored private var releases = 0
-    @ObservationIgnored private var emptiedAt: TimeInterval?
     @ObservationIgnored private var dissolvesAt: TimeInterval?
     @ObservationIgnored private var journeyStartsAt: TimeInterval?
     @ObservationIgnored private var rescuedAt: TimeInterval?
     @ObservationIgnored private var wokeAt: TimeInterval?
-    /// How dark the hold had already made the sky when the rescue began.
-    @ObservationIgnored private(set) var rescueShade = 0.0
 
     init(clock: @escaping Timeline.Clock, saved: SavedThoughts, chooseWorld: @escaping () -> World = { World.next() },
          dealThoughts: @escaping () -> [String] = { Nightly.tonight() }) {
@@ -96,24 +94,19 @@ final class Session {
     // MARK: Time
 
     var elapsed: TimeInterval { timeline.elapsed }
-    /// Seconds since the tap that left the entrance.
+    /// Seconds since the tap that left the moon.
     var passage: TimeInterval? { enteredAt.map { elapsed - $0 } }
-    /// Seconds since the countdown began. Nil until the stars of the 10 have gathered.
-    var journeyTime: TimeInterval? { stage == .emptying ? nil : journeyStartsAt.map { elapsed - $0 } }
-    /// How far the empty sky has dissolved, in the seconds of `Dissolve`. Nil before and after.
-    var dissolveAge: TimeInterval? {
-        guard stage == .emptying, let orbAge, orbAge >= 0 else { return nil }
-        return orbAge
-    }
-    /// The same clock from the last thought until the night is over: negative while the stars still fall, and
-    /// running on after the dissolve, so that what has faded away can never come back for a moment.
-    var orbAge: TimeInterval? {
-        dissolvesAt.map { (elapsed - $0) * Dissolve.pace(reduceMotion: reduceMotion) }
-    }
-    /// Seconds since the last thought left.
-    var quiet: TimeInterval { emptiedAt.map { elapsed - $0 } ?? 0 }
-    /// How long the pressed thought has been held, as a share of the time it takes to save it.
-    var holdProgress: Double { pressedThought == nil ? 0 : min(1, (elapsed - thoughtPressedAt) / Self.saveThreshold) }
+    /// Seconds since the countdown began. Negative until it does.
+    var journeyTime: TimeInterval? { journeyStartsAt.map { elapsed - $0 } }
+    /// Seconds since the figure began to dissolve. Negative while the last lights still fall. It runs on
+    /// for the rest of the night, so that what has faded away can never come back for a moment.
+    var dissolveAge: TimeInterval? { dissolvesAt.map { elapsed - $0 } }
+    /// Seconds since the mist began to rise.
+    var mistAge: TimeInterval? { dissolveAge.map { $0 - Dissolve.mistRises(reduceMotion: reduceMotion) } }
+    /// Seconds since the mist was complete and the title took the place of the sky.
+    var titleAge: TimeInterval? { journeyTime.map { $0 + Title.launch(reduceMotion: reduceMotion) } }
+    /// How long the pressed thought has been held, as a share of the time the ring takes to fill.
+    var holdProgress: Double { pressedThought == nil ? 0 : min(1, (elapsed - thoughtPressedAt) / Self.ringFills) }
     var rescueTime: TimeInterval? { rescuedAt.map { elapsed - $0 } }
     /// How much of the world is left as the viewer lets go of it.
     var visibility: Farewell.Visibility { farewell.visibility(at: elapsed) }
@@ -123,25 +116,23 @@ final class Session {
         rescuedAt.map { $0 + Rescue.ready } ?? journeyStartsAt.map { $0 + Journey.ready }
     }
 
-    /// 0 at the title, 1 once the viewer has arrived in the star field.
+    /// 0 at the moon, 1 once the viewer has travelled on.
     var depth: Double { passage.map { Passage.depth(at: $0, reduceMotion: reduceMotion) } ?? 0 }
 
-    /// 0 at black, 1 when the title has fully returned. Nil unless waking.
+    /// Seconds since the moon was left, by either path.
+    var crossing: TimeInterval? { passage ?? rescueTime }
+
+    /// 0 at black, 1 when the moon has fully returned. Nil unless waking.
     var wakeProgress: Double? {
         wokeAt.map { ease((elapsed - $0) / Waking.duration(reduceMotion: reduceMotion)) }
-    }
-
-    /// Visibility of SLEEP and its light.
-    var titleFade: Double {
-        if let passage { return Passage.titleFade(at: passage, reduceMotion: reduceMotion) }
-        return wakeProgress.map { ease(($0 - 0.08) / 0.92) } ?? 1
     }
 
     /// Moves the night forward. Safe to call at any rate, and after any gap.
     func advance() {
         let now = elapsed
         if stage == .entering || stage == .thoughts { advanceThoughts(now) }
-        if stage == .emptying, let journeyStartsAt, now >= journeyStartsAt + Dissolve.handoff { stage = .journey }
+        if stage == .emptying, let mistAge, mistAge >= 0 { stage = .falling }
+        if stage == .falling, let journeyTime, journeyTime >= 0 { stage = .journey }
         if stage == .journey || stage == .rescue { advanceFarewell(now) }
         if stage == .waking, let wokeAt, now - wokeAt >= Waking.duration(reduceMotion: reduceMotion) {
             self.wokeAt = nil
@@ -231,7 +222,7 @@ final class Session {
         if time - start < Self.holdThreshold {
             enter()
         } else {
-            beginRescue(shade: 0.68 * ease((time - start) / 0.95))
+            beginRescue()
         }
     }
 
@@ -252,11 +243,10 @@ final class Session {
         stage = .entering
     }
 
-    func beginRescue(shade: Double = 0) {
+    func beginRescue() {
         guard stage == .entrance else { return }
         cancelPresses()
         world = chooseWorld()
-        rescueShade = shade
         rescuedAt = elapsed
         stage = .rescue
     }
@@ -265,9 +255,9 @@ final class Session {
 
     private var acceptsThoughts: Bool { stage == .entering || stage == .thoughts }
 
-    /// Keeps the stars between the top of the screen and the controls.
+    /// Keeps the thoughts and the figure between the top of the screen and the controls.
     func fitThoughts(in size: CGSize? = nil, above bottom: Double) {
-        if acceptsThoughts { layout.fit(size: size ?? layout.size, floor: bottom, at: elapsed) }
+        if acceptsThoughts || stage == .emptying { layout.fit(size: size ?? layout.size, floor: bottom, at: elapsed) }
     }
 
     func submit(_ text: String) -> Submission {
@@ -329,15 +319,15 @@ final class Session {
         return Departure(id: id, star: star, leftAt: now)
     }
 
-    /// Nothing can be added any more. The rest is decided here: every star finishes its fall,
-    /// the orb dissolves, and the countdown carries on from the 10 it has become.
+    /// Nothing can be added any more. The rest is decided here: every light finishes its fall, the figure
+    /// dissolves, the mist brings the title, and the countdown sets out from what is left of its letters.
     private func beginEmptyingIfEmpty() {
         guard thoughts.isEmpty, firstThoughtsShown == dealt.count else { return }
         let lastGlow = trails.map { $0.leftAt + Fall(serial: $0.serial, reduceMotion: reduceMotion).ends }.max() ?? elapsed
         let start = max(lastGlow, elapsed + Dissolve.quiet(reduceMotion: reduceMotion))
-        emptiedAt = elapsed
         dissolvesAt = start
-        journeyStartsAt = start + Dissolve.ends / Dissolve.pace(reduceMotion: reduceMotion) - Dissolve.handoff
+        journeyStartsAt = start + Dissolve.mistRises(reduceMotion: reduceMotion) + Mist.rise(reduceMotion: reduceMotion)
+            + Title.launch(reduceMotion: reduceMotion)
         stage = .emptying
     }
 
@@ -370,7 +360,6 @@ final class Session {
         firstThoughtsShown = 0
         releases = 0
         enteredAt = nil
-        emptiedAt = nil
         dissolvesAt = nil
         journeyStartsAt = nil
         rescuedAt = nil
@@ -378,11 +367,12 @@ final class Session {
 
     #if DEBUG
     /// Starts inside the descent, for checking one moment without sitting through the rest.
+    /// A negative time starts that long before the countdown, in the title.
     func jump(toJourney time: TimeInterval) {
         world = LaunchOptions.world ?? chooseWorld()
         enteredAt = elapsed - 10
         journeyStartsAt = elapsed - time
-        stage = .journey
+        stage = time < 0 ? .falling : .journey
     }
     #endif
 }

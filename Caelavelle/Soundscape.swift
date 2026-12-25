@@ -78,7 +78,14 @@ final class Soundscape {
 
     func playLanding() { play(.landing, for: .landing) }
 
-    func playJourney() { play(journeySound, for: .journey, minutes: Self.journeyMinutes) }
+    func playJourney() {
+        // The recording of the moon may also be the one chosen for the journey. Then it simply goes on.
+        if let current, current.purpose == .landing, current.sound == journeySound, let voice = voices.last, !voice.isRetired {
+            self.current = (journeySound, .journey)
+            return voice.goOn(for: .journey, minutes: Self.journeyMinutes)
+        }
+        play(journeySound, for: .journey, minutes: Self.journeyMinutes)
+    }
 
     func play(_ sound: Sound, for purpose: Purpose, minutes: Double? = nil) {
         guard isEnabled else { return stop(over: 0.5) }
@@ -311,7 +318,7 @@ private actor SoundLibrary {
 @MainActor
 private final class Voice {
     let node = AVAudioPlayerNode()
-    let purpose: Soundscape.Purpose
+    private(set) var purpose: Soundscape.Purpose
     private(set) var envelope: SoundEnvelope
     /// Fading because something else was asked for, not because its time is up.
     private(set) var isRetired = false
@@ -352,6 +359,14 @@ private final class Voice {
     func retire(at time: TimeInterval, over duration: TimeInterval) {
         envelope = envelope.stopping(at: time, over: duration)
         isRetired = true
+    }
+
+    /// Keeps playing without a break, now with a timer.
+    func goOn(for purpose: Soundscape.Purpose, minutes: Double) {
+        self.purpose = purpose
+        let end = SoundEnvelope.playing(from: CACurrentMediaTime(), fadeIn: 1, minutes: minutes)
+        envelope.endsAt = end.endsAt
+        envelope.fadeOut = end.fadeOut
     }
 
     func update(level: Double) {

@@ -49,7 +49,6 @@ enum NumberCloud {
     private static let ten = "M-74 -25 L-49 -48 V47 M-77 47 H-21 M49 -48 C11 -48 11 48 49 48 C87 48 87 -48 49 -48Z M49 -3 V3"
 
     /// a: x, y, depth, radius. b: tint, brightness, 1 for a wider light.
-    /// c and d: where the point waits before the number forms, see `gather`.
     static func grains(for number: Int) -> [Grain] {
         let width = number == 10 ? 416 : 240, height = 250
         let raster = OutlineRaster(Outline(number == 10 ? ten : digits[number]), width: width, height: height, scale: 2, reach: 10)
@@ -66,26 +65,12 @@ enum NumberCloud {
                                     b: SIMD4(Float(tint), Float(seed.next()), 0, 0)))
             }
         }
-        for index in grains.indices { gather(&grains[index], index: index) }
         // Every 37th point has a wider, fainter light around it.
         return grains + stride(from: 0, to: grains.count, by: 37).map { index in
             var light = grains[index]
             light.b.z = 1
             return light
         }
-    }
-
-    /// Four in five points begin inside the orb, the others along the strands of light.
-    /// c: chance, phase, direction inside the orb. d: 1 on a strand, its side, which strand.
-    private static func gather(_ grain: inout Grain, index: Int) {
-        func scramble(_ x: Double, _ scale: Double) -> Double {
-            let value = sin(x) * scale
-            return value - value.rounded(.down)
-        }
-        let i = Double(index), angle = i * 2.39996323
-        grain.c = SIMD4(Float(scramble((i + 7) * 127.113, 43758.5453)),
-                        Float(scramble((i + 5) * 91.713, 12731.336) * 2 * .pi), Float(cos(angle)), Float(sin(angle)))
-        grain.d = SIMD4(index % 5 == 0 ? 1 : 0, index % 2 == 1 ? -1 : 1, Float(index % 3), 0)
     }
 }
 
@@ -102,7 +87,7 @@ enum LooseCloud {
 
 /// One constellation that takes the shape of three phrases in turn.
 enum PhraseCloud {
-    static let phrases = [["Nothing", "to do"], ["Nowhere", "to be"], ["Rest is", "enough"]]
+    static let phrases = [["The night", "is here"], ["Away from", "the rush"], ["Rest", "gently"]]
     static let count = 6800
     /// Size of the lettering picture each phrase is sampled from.
     static let width = 1200, height = 290
@@ -181,5 +166,39 @@ enum BodyCloud {
         }
         guard grains.count > limit else { return grains }
         return (0..<limit).map { grains[$0 * grains.count / limit] }
+    }
+}
+
+/// The letters of the title as points that travel into one circle.
+enum TitleCloud {
+    static let count = 4100
+
+    /// `coverage` is a picture of the letters with one byte per pixel, for the whole screen.
+    ///
+    /// a: x and y from the middle as shares of the screen, angle, how far it turns on its way.
+    /// b: distance from the circle, chance, phase, lag.
+    static func grains(coverage: [UInt8], width: Int, height: Int) -> [Grain] {
+        struct Point {
+            var x, y, angle, scatter, chance, phase, lag: Double
+        }
+        var seed = Seed(7919), points: [Point] = []
+        for y in 0..<height {
+            for x in 0..<width where coverage[y * width + x] >= 95 {
+                let u = Double(x) + 0.5 - Double(width) / 2, v = Double(y) + 0.5 - Double(height) / 2
+                let wide = seed.next() + seed.next() + seed.next() - 1.5
+                let scatter = wide * (seed.next() < 0.85 ? 0.055 : 0.24)
+                let chance = seed.next(), phase = seed.next() * 6.283
+                points.append(Point(x: u / Double(width), y: v / Double(height), angle: atan2(v, u),
+                                    scatter: scatter, chance: chance, phase: phase, lag: seed.next()))
+            }
+        }
+        points.sort { $0.angle < $1.angle }
+        let n = min(points.count, count)
+        return (0..<n).map { index in
+            let p = points[index * points.count / n]
+            let turn = (Double(index) / Double(n) - 0.5) * 2 * .pi - p.angle
+            return Grain(a: SIMD4(Float(p.x), Float(p.y), Float(p.angle), Float(turn)),
+                         b: SIMD4(Float(p.scatter), Float(p.chance), Float(p.phase), Float(p.lag)))
+        }
     }
 }

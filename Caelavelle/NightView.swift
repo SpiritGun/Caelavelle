@@ -2,7 +2,7 @@ import QuartzCore
 import SwiftUI
 
 struct NightView: View {
-    /// Places beside the ritual, reached from the title.
+    /// Places beside the ritual, reached from the moon.
     private enum Room: Equatable {
         case sounds
         case listening(Sound, minutes: Int)
@@ -89,14 +89,13 @@ struct NightView: View {
             Color.black
             NightCanvas(session: session, isPaused: isStill) { sound.playLanding() }
                 .accessibilityElement()
-                .accessibilityLabel("Sleep")
+                .accessibilityLabel("Begin the night")
                 .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("sleep")
+                .accessibilityIdentifier("moon")
                 .accessibilityAction { session.enter() }
                 .accessibilityAction(named: "3 AM Rescue") { session.beginRescue() }
                 .accessibilityHidden(session.stage != .entrance)
-            // Gone with the empty sky, so nothing is animated here during the descent.
-            if session.stage.showsThoughts, !session.thoughts.isEmpty || !session.farewells.isEmpty || !session.savedLights.isEmpty {
+            if session.stage.showsThoughts, !session.thoughts.isEmpty || !session.farewells.isEmpty {
                 ThoughtField(session: session, isPaused: isStill)
             }
             if session.farewell.isWaiting { exhaleButton }
@@ -116,11 +115,11 @@ struct NightView: View {
             .accessibilityIdentifier("exhale")
     }
 
-    /// True black over a sky that has stopped drawing. A touch anywhere brings the title back.
+    /// True black over a sky that has stopped drawing. A touch anywhere brings the moon back.
     private var returnButton: some View {
         Button { session.wake() } label: { Color.black }
             .buttonStyle(.plain)
-            .accessibilityLabel("Return to Sleep")
+            .accessibilityLabel("Return to the moon")
             .accessibilityIdentifier("return")
     }
 
@@ -153,7 +152,7 @@ struct NightView: View {
             if room == .silence {
                 Button(action: stopListening) { Color.black.ignoresSafeArea() }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Return to Sleep")
+                    .accessibilityLabel("Return to the moon")
             }
         }
     }
@@ -193,8 +192,9 @@ struct NightView: View {
 
     private func stageChanged(to stage: Session.Stage) {
         switch stage {
-        case .entering, .rescue: sound.playJourney()
-        case .waking: sound.stop(over: 0.9)
+        // The music of the moon plays on through the thoughts, the mist and the title.
+        case .journey, .rescue: sound.playJourney()
+        case .waking: sound.playLanding()
         case .entrance where reminder.openedDay == nil: sound.playLanding()
         default: break
         }
@@ -205,9 +205,9 @@ struct NightView: View {
         if stage == .fading { sound.stop(over: Farewell.soundFade) }
     }
 
-    /// Music greets the viewer at the title, from the first moment and after every return to the app.
+    /// Music greets the viewer at the moon, from the first moment and after every return to the app.
     private func welcome() {
-        guard session.stage == .entrance, reminder.openedDay == nil, sound.current == nil else { return }
+        guard [.entrance, .entering, .thoughts].contains(session.stage), reminder.openedDay == nil, sound.current == nil else { return }
         if room == nil || room == .sounds { sound.playLanding() }
     }
 
@@ -220,6 +220,8 @@ struct NightView: View {
             if !LaunchOptions.isFreshStart { Task { await reminder.sync(with: session.saved) } }
         case .background:
             session.suspend()
+            // Only the journey's own music has a timer, so only that may play on behind a locked screen.
+            if session.stage == .emptying || session.stage == .falling { sound.playJourney() }
             sound.enteredBackground()
         default:
             session.cancelPresses()

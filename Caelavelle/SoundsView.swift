@@ -104,7 +104,7 @@ struct SoundsView: View {
                     .overlay(Circle().strokeBorder(Color(hex: 0xe3d6bb).opacity(0.08)))
                     .contentShape(Circle())
             }
-            .accessibilityLabel("Return to Sleep")
+            .accessibilityLabel("Return to the moon")
             .accessibilityIdentifier("close-sounds")
             Text("Sounds")
                 .font(.custom("Georgia", size: 35, relativeTo: .largeTitle))
@@ -371,7 +371,7 @@ struct ListeningView: View {
                     .font(.system(.caption2))
                     .foregroundStyle(Color(hex: 0x9e9aab))
                 Button(action: close) {
-                    Text("Return to SLEEP")
+                    Text("Return to the moon")
                         .font(.system(.caption))
                         .foregroundStyle(Color(hex: 0xcbb496))
                         .padding(.horizontal, 17)

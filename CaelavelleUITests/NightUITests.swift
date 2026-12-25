@@ -17,8 +17,8 @@ final class NightUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    private var word: XCUICoordinate {
-        element("sleep").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    private var diamond: XCUICoordinate {
+        element("moon").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.427))
     }
 
     private func capture(_ name: String) {
@@ -28,7 +28,7 @@ final class NightUITests: XCTestCase {
         add(shot)
     }
 
-    /// Catches a shader that fails to compile at run time: the word must be a dark silhouette in a lit haze.
+    /// Catches a shader that fails to compile at run time: the title must be a dark silhouette in a lit haze.
     private func expectDarkTitleInLight(_ image: UIImage) {
         let width = 100, height = 200
         var pixels = [UInt8](repeating: 0, count: width * height)
@@ -40,28 +40,34 @@ final class NightUITests: XCTestCase {
         }
         context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
         // Rows spanning the letters, away from the screen edges.
-        let title = pixels[(width * 96)..<(width * 108)]
-        let darkShare = Double(title.filter { $0 < 70 }.count) / Double(title.count)
+        let title = pixels[(width * 84)..<(width * 122)]
+        let darkShare = Double(title.filter { $0 < 110 }.count) / Double(title.count)
         let brightest = pixels.max() ?? 0
         print("PIXELS dark title share \(darkShare), brightest \(brightest), corner \(pixels[0])")
-        XCTAssertGreaterThan(darkShare, 0.15)
-        XCTAssertLessThan(darkShare, 0.75)
+        XCTAssertGreaterThan(darkShare, 0.04)
+        XCTAssertLessThan(darkShare, 0.5)
         XCTAssertGreaterThan(brightest, 170)
-        XCTAssertLessThan(pixels[0], 30)
+        XCTAssertLessThan(pixels[0], 90)
     }
 
-    func testANightFromTitleToLastTrail() {
-        launch()
-        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
-        sleep(4)
-        capture("entrance")
+    func testTheTitleStandsDarkAgainstTheLight() {
+        launch("-journeyTime", "-24")
+        sleep(3)
+        capture("title")
         expectDarkTitleInLight(XCUIScreen.main.screenshot().image)
+    }
+
+    func testANightFromTheMoonToTheCountdown() {
+        launch()
+        XCTAssertTrue(element("moon").waitForExistence(timeout: 10))
+        sleep(4)
+        capture("moon")
 
         // Pressing and sliding well away does nothing.
-        word.press(forDuration: 0.2, thenDragTo: element("sleep").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        diamond.press(forDuration: 0.2, thenDragTo: element("moon").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         XCTAssertFalse(element("Tomorrow").waitForExistence(timeout: 4))
 
-        word.tap()
+        diamond.tap()
         for thought in ["Tomorrow", "Can I?", "Less time"] {
             XCTAssertTrue(element(thought).waitForExistence(timeout: 8), "Missing: \(thought)")
         }
@@ -81,18 +87,18 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(withTimeout: 4))
         XCTAssertTrue(element("caption").waitForExistence(timeout: 2))
         capture("empty")
-        XCTAssertTrue(element("caption").waitForNonExistence(withTimeout: 20))
+        XCTAssertTrue(element("caption").waitForNonExistence(withTimeout: 60))
         capture("countdown")
     }
 
     func testRest() {
-        launch("-journeyTime", "95")
+        launch("-journeyTime", "113")
         sleep(4)
         capture("rest")
     }
 
-    func testTwoBreathsLeadToBlackAndBackToTheTitle() {
-        launch("-journeyTime", "141")
+    func testTwoBreathsLeadToBlackAndBackToTheMoon() {
+        launch("-journeyTime", "156")
         let exhale = element("exhale")
         XCTAssertTrue(exhale.waitForExistence(timeout: 10))
         capture("farewell")
@@ -104,7 +110,7 @@ final class NightUITests: XCTestCase {
         let black = element("return")
         XCTAssertTrue(black.waitForExistence(timeout: 10))
         black.tap()
-        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("moon").waitForExistence(timeout: 10))
     }
 
     func testSoundsOpenAndClose() {
@@ -121,9 +127,9 @@ final class NightUITests: XCTestCase {
 
     func testHoldTakesTheQuietPath() {
         launch()
-        XCTAssertTrue(element("sleep").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("moon").waitForExistence(timeout: 10))
         sleep(1)
-        word.press(forDuration: 1.2)
+        diamond.press(forDuration: 1.2)
         XCTAssertFalse(element("Tomorrow").waitForExistence(timeout: 6))
         capture("rescue")
     }

@@ -28,6 +28,8 @@ struct Outline {
             case "M":
                 pen = point()
                 strokes.append([pen])
+                // More points after a move are lines.
+                while let x = scanner.scanDouble() { draw(to: Point(x, number())) }
             case "L": draw(to: point())
             case "H": draw(to: Point(number(), pen.y))
             case "V": draw(to: Point(pen.x, number()))

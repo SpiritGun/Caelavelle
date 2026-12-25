@@ -9,14 +9,16 @@ final class JourneyTests: XCTestCase {
         NightScene(size: size, reduceMotion: reduceMotion, cueSizes: cues)
     }
 
-    func testCountdownValuesAndPauses() {
-        for (time, value) in [(0.0, 10), (3.99, 10), (4.5, 9), (8.49, 9), (22.5, 5), (40.5, 1), (44.49, 1)] {
+    func testCountdownValues() {
+        for (time, value) in [(0.0, 10), (5.99, 10), (6, 9), (11.99, 9), (30, 5), (54, 1), (59.99, 1)] {
             XCTAssertEqual(Journey.numeral(at: time)?.value, value, "\(time)")
         }
-        for time in [-0.1, 4, 4.49, 44.5, 45] { XCTAssertNil(Journey.numeral(at: time), "\(time)") }
-        XCTAssertTrue(scene().journey(at: 4.2).isEmpty, "Nothing between two numbers")
-        XCTAssertTrue(scene().journey(at: 45.5).contains { $0.ink == .number(0) }, "Zero recedes after one")
-        XCTAssertFalse(scene().journey(at: 47).contains { $0.ink == .number(0) })
+        for time in [-0.1, 60, 61] { XCTAssertNil(Journey.numeral(at: time), "\(time)") }
+        XCTAssertTrue(scene().journey(at: -3).isEmpty, "Nothing before the countdown")
+        XCTAssertEqual(Journey.numeralAlpha(9, at: 0), 0)
+        XCTAssertEqual(Journey.numeralAlpha(9, at: 1), 0, accuracy: 1e-9, "Every number is gone before the next")
+        XCTAssertTrue(scene().journey(at: 60.5).contains { $0.ink == .number(0) }, "Zero recedes after one")
+        XCTAssertFalse(scene().journey(at: 62).contains { $0.ink == .number(0) })
     }
 
     func testNumbersNeverRush() {
@@ -40,14 +42,14 @@ final class JourneyTests: XCTestCase {
     }
 
     func testPhrasesThenRingThenSleeper() {
-        XCTAssertFalse(scene().journey(at: 48.9).contains { $0.ink == .phraseGrains })
-        XCTAssertTrue(scene().journey(at: 65).contains { $0.ink == .phraseGrains })
-        XCTAssertFalse(scene().journey(at: 85).contains { $0.ink == .phraseGrains })
-        XCTAssertTrue(scene().journey(at: 88).contains { $0.ink == .sweptPicture(.cloudA) })
-        XCTAssertFalse(scene().journey(at: 88).contains { $0.ink == .arrivalGrains })
-        XCTAssertTrue(scene().journey(at: 93).contains { $0.ink == .arrivalGrains })
-        XCTAssertTrue(scene().journey(at: 99).contains { $0.ink == .picture(.quilt) })
-        XCTAssertTrue(scene().rescue(at: 31, shade: 0.5).contains { $0.ink == .picture(.quilt) })
+        XCTAssertFalse(scene().journey(at: 63.9).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 80).contains { $0.ink == .phraseGrains })
+        XCTAssertFalse(scene().journey(at: 100).contains { $0.ink == .phraseGrains })
+        XCTAssertTrue(scene().journey(at: 103).contains { $0.ink == .sweptPicture(.cloudA) })
+        XCTAssertFalse(scene().journey(at: 103).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 108).contains { $0.ink == .arrivalGrains })
+        XCTAssertTrue(scene().journey(at: 114).contains { $0.ink == .picture(.quilt) })
+        XCTAssertTrue(scene().rescue(at: 31).contains { $0.ink == .picture(.quilt) })
     }
 
     func testTheLampOutlivesTheSleeperAndNeverMoves() {
@@ -55,13 +57,13 @@ final class JourneyTests: XCTestCase {
             var scene = scene()
             scene.world = world
             func lamp(_ visibility: Farewell.Visibility) -> Sprite? {
-                scene.journey(at: 155, visibility: visibility).first { $0.ink == .brightPicture(.lamp) }?.sprites.first
+                scene.journey(at: 170, visibility: visibility).first { $0.ink == .brightPicture(.lamp) }?.sprites.first
             }
             let gone = Farewell.Visibility(body: 0, ringRelease: 1, bodyRelease: 1)
             XCTAssertEqual(lamp(.init()), lamp(gone), world.name)
-            XCTAssertFalse(scene.journey(at: 155, visibility: gone).contains { $0.ink == .picture(.zed) })
+            XCTAssertFalse(scene.journey(at: 170, visibility: gone).contains { $0.ink == .picture(.zed) })
             let black = Farewell.Visibility(body: 0, lamp: 0, ringRelease: 1, bodyRelease: 1)
-            XCTAssertTrue(scene.journey(at: 155, visibility: black).allSatisfy { $0.ink == .fill })
+            XCTAssertTrue(scene.journey(at: 170, visibility: black).allSatisfy { $0.ink == .fill })
         }
     }
 
@@ -73,7 +75,7 @@ final class JourneyTests: XCTestCase {
 
     func testReduceMotionKeepsDigitsStill() {
         let early = scene(reduceMotion: true).journey(at: 0.5).first?.motion.size
-        let late = scene(reduceMotion: true).journey(at: 3.5).first?.motion.size
+        let late = scene(reduceMotion: true).journey(at: 5.5).first?.motion.size
         XCTAssertEqual(early, late)
     }
 
@@ -81,7 +83,7 @@ final class JourneyTests: XCTestCase {
         func quilt(at time: TimeInterval) -> Sprite? {
             scene().journey(at: time).first { $0.ink == .picture(.quilt) }?.sprites.first
         }
-        guard let low = quilt(at: 98), let high = quilt(at: 104) else { return XCTFail("No quilt") }
+        guard let low = quilt(at: 113), let high = quilt(at: 119) else { return XCTFail("No quilt") }
         XCTAssertGreaterThan(high.axisY.y, low.axisY.y * 1.09)
     }
 
@@ -89,14 +91,16 @@ final class JourneyTests: XCTestCase {
         for size in screens {
             for reduceMotion in [false, true] {
                 let scene = scene(size, reduceMotion: reduceMotion)
-                for step in 0...520 {
+                for step in 0...600 {
                     let time = Double(step) * 0.3
-                    var strokes = scene.journey(at: time, visibility: Farewell(stage: .releasing, since: 130).visibility(at: time))
-                    strokes += scene.rescue(at: time, shade: 0.5)
+                    var strokes = scene.journey(at: time, visibility: Farewell(stage: .releasing, since: 145).visibility(at: time))
+                    strokes += scene.rescue(at: time) + scene.title(at: time)
                     if time <= 9 {
                         strokes += scene.trail(from: CGPoint(x: 100, y: 200), serial: step, age: time)
-                        let orb = Orb.place(home: CGPoint(x: 200, y: 600), glow: 0.3, dissolve: time, in: size, reduceMotion: reduceMotion)
-                        strokes += scene.dissolve(at: time, orb: orb)
+                        let layout = ThoughtLayout.restingFigure(in: size)
+                        strokes += scene.sky(at: time * 7, figure: layout, dissolved: time / 9)
+                        strokes += scene.savedLights([(CGPoint(x: 90, y: 300), time)], opacity: Dissolve.savedLightOpacity(at: time))
+                        strokes += scene.moon(at: time, flight: time, cover: time / 9) + scene.mist(at: time)
                     }
                     for sprite in strokes.flatMap(\.sprites) {
                         let values = [sprite.center.x, sprite.center.y, sprite.axisX.x, sprite.axisY.y, sprite.alpha]
@@ -108,62 +112,77 @@ final class JourneyTests: XCTestCase {
         }
     }
 
-    func testThoughtsStayOnScreenWhileTheyWander() {
+    func testThoughtsStayOnScreenAndApart() {
         for size in screens {
-            for _ in 0..<20 {
+            for floor in [Double(size.height) - 130, 340, 260] {
                 var layout = ThoughtLayout()
-                let floor = Double(size.height) - 210
                 layout.fit(size: size, floor: floor, at: 0)
-                for slot in layout.slots.indices {
-                    let thought = Thought(id: UUID(), label: "", slot: slot, appearedAt: 0, isCustom: true)
-                    for step in 0..<100 {
-                        let star = layout.star(of: thought, at: Double(step) * 0.2, reduceMotion: false)
-                        let halfWidth = size.width * 0.42 / 2
-                        XCTAssertGreaterThan(star.x - halfWidth, 0)
-                        XCTAssertLessThan(star.x + halfWidth, size.width)
-                        XCTAssertGreaterThan(star.y, 68)
-                        XCTAssertLessThan(star.y + 40, floor + 12)
+                let thoughts = layout.slots.indices.map { Thought(id: UUID(), label: "", slot: $0, appearedAt: 0, isCustom: true) }
+                for step in 0..<100 {
+                    let stars = thoughts.map { layout.star(of: $0, at: Double(step) * 0.2, reduceMotion: false) }
+                    for (index, star) in stars.enumerated() {
+                        XCTAssertGreaterThan(star.x, 50)
+                        XCTAssertLessThan(star.x, size.width - 50)
+                        XCTAssertGreaterThan(star.y, 40)
+                        XCTAssertLessThan(star.y, floor - 20)
+                        for other in stars.dropFirst(index + 1) {
+                            XCTAssertGreaterThan(hypot(star.x - other.x, star.y - other.y), 48, "Two thoughts share a place")
+                        }
                     }
                 }
-                let first = layout.slots.prefix(3)
-                XCTAssertEqual(Set(first.map { Int($0.row) }).count, 3, "One star to a row")
             }
         }
     }
 
-    func testStarsMoveSmoothlyWhenTheKeyboardRises() {
+    func testEverythingMovesSmoothlyWhenTheKeyboardRises() {
         var layout = ThoughtLayout()
-        layout.fit(size: screens[1], floor: 660, at: 0)
+        layout.fit(size: screens[1], floor: 740, at: 0)
         let thought = Thought(id: UUID(), label: "", slot: 2, appearedAt: 0, isCustom: false)
-        let before = layout.star(of: thought, at: 5, reduceMotion: true)
+        let before = layout.star(of: thought, at: 5, reduceMotion: true), figure = layout.figure(at: 5)
+        XCTAssertEqual(figure, ThoughtLayout.restingFigure(in: screens[1]))
         layout.fit(size: screens[1], floor: 380, at: 5)
         XCTAssertEqual(layout.star(of: thought, at: 5, reduceMotion: true).y, before.y, accuracy: 1e-6)
+        XCTAssertEqual(layout.figure(at: 5), figure)
         XCTAssertLessThan(layout.star(of: thought, at: 6, reduceMotion: true).y, 380)
+        XCTAssertLessThan(layout.figure(at: 6).heart, figure.heart)
     }
 
-    // MARK: The empty sky
+    // MARK: The way to the countdown
 
-    func testTheTenTakesOverWhereTheOrbLeavesIt() throws {
+    func testEveryChangeOfSceneIsHidden() {
         for reduceMotion in [false, true] {
-            let scene = scene(reduceMotion: reduceMotion)
-            let orb = Orb.place(home: CGPoint(x: 201, y: 750), glow: 0.5, dissolve: Dissolve.ends, in: scene.size, reduceMotion: reduceMotion)
-            XCTAssertEqual(orb.center.y, scene.size.height / 2, accuracy: 1e-6)
-            XCTAssertEqual(orb.opacity, 0, accuracy: 1e-6)
-            let last = try XCTUnwrap(scene.dissolve(at: Dissolve.ends, orb: orb).first { $0.ink == .dissolvingNumber }).motion
-            let next = try XCTUnwrap(scene.journey(at: Dissolve.handoff).first { $0.ink == .number(10) }).motion
-            XCTAssertEqual(last.size, next.size, accuracy: 1e-4)
-            XCTAssertEqual(last.progress, next.progress, accuracy: 1e-6)
-            XCTAssertEqual(last.alpha, next.alpha, accuracy: 1e-6)
+            let swap = Crossing.swap(reduceMotion: reduceMotion)
+            XCTAssertEqual(Crossing.cover(at: swap, reduceMotion: reduceMotion), 1, accuracy: 1e-9)
+            XCTAssertEqual(Crossing.reveal(at: swap, reduceMotion: reduceMotion), 0, accuracy: 1e-9)
+            XCTAssertEqual(Mist.up(at: Mist.rise(reduceMotion: reduceMotion), reduceMotion: reduceMotion), 1)
+            XCTAssertEqual(Mist.down(at: Mist.rise(reduceMotion: reduceMotion), reduceMotion: reduceMotion), 0)
+            let start = Title.look(at: 0, reduceMotion: reduceMotion), end = Title.look(at: Title.ends(reduceMotion: reduceMotion), reduceMotion: reduceMotion)
+            XCTAssertEqual(start.light, 0)
+            XCTAssertEqual(end.dark, 0, accuracy: 1e-9)
+            XCTAssertEqual(end.ink, 0, accuracy: 1e-9)
+            XCTAssertTrue(scene(reduceMotion: reduceMotion).title(at: Title.ends(reduceMotion: reduceMotion) + 1).isEmpty)
         }
     }
 
-    func testTheWordsAreGoneBeforeTheOrbRises() {
-        XCTAssertEqual(Dissolve.caption(quiet: 0, age: -8).opacity, 0)
-        XCTAssertEqual(Dissolve.caption(quiet: 2, age: -6).opacity, 1)
-        XCTAssertEqual(Dissolve.caption(quiet: 8, age: -0.01).opacity, 0, accuracy: 1e-9)
-        XCTAssertEqual(Dissolve.caption(quiet: 8, age: 0).opacity, 0)
-        XCTAssertEqual(Dissolve.caption(quiet: 9, age: 0.6).opacity, 1)
-        XCTAssertEqual(Dissolve.caption(quiet: 9, age: Dissolve.lifts).opacity, 0)
+    func testTheLetteringIsComplete() {
+        for (word, letters) in [(TitleWord.falling, 7), (.into, 4), (.sleep, 5)] {
+            let strokes = Outline(word.path).strokes, points = strokes.flatMap { $0 }
+            XCTAssertGreaterThanOrEqual(strokes.count, letters)
+            XCTAssertTrue(points.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+            let left = points.map(\.x).min() ?? -999, right = points.map(\.x).max() ?? 9999
+            XCTAssertGreaterThan(left, -60)
+            XCTAssertLessThan(right, word.advance + 60)
+            XCTAssertGreaterThan(right - left, word.advance * 0.85)
+        }
+    }
+
+    func testTheDiamondIsEasyToTouch() {
+        for size in screens {
+            let area = Moon.touchArea(in: size), diamond = Moon.diamond(in: size)
+            XCTAssertTrue(area.contains(diamond))
+            XCTAssertGreaterThanOrEqual(area.width, 120)
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(area))
+        }
     }
 
     // MARK: Nightly thoughts

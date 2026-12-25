@@ -11,7 +11,7 @@ struct Thought: Identifiable, Equatable {
     static let limit = 48
 }
 
-/// Where the star of a thought was when it left, without its text.
+/// Where the knot of a thought was when it left, without its text.
 struct Departure: Identifiable, Equatable {
     let id: UUID
     let star: CGPoint
@@ -20,69 +20,76 @@ struct Departure: Identifiable, Equatable {
     var serial = 0
 }
 
-/// Tonight's places in the sky. Two columns of four, a little out of line and in a new order every night.
+/// Eight places around the figure, and the figure's own place in the sky.
 struct ThoughtLayout {
-    /// Across the screen as a share of its width, and down it in rows from 0 to 4.
-    private(set) var slots: [(x: Double, row: Double)]
+    /// Distances from the figure's heart, in its own units.
+    let slots: [(x: Double, y: Double)] = [(-24, -19), (24, -5), (-17, 24), (17, 24), (-25, 3), (20, -26), (0, -31), (0, 0)]
     private(set) var size = CGSize(width: 390, height: 844)
 
-    /// The sky ends above the controls, which move with the keyboard. The stars follow gently.
-    private var floor = (from: 640.0, to: 640.0, since: -TimeInterval.infinity)
-    private static let ceiling = 68.0
+    /// The sky ends above the controls, which move with the keyboard. Everything follows gently.
+    private var room = (from: 700.0, to: 700.0, since: -TimeInterval.infinity)
     private static let settling: TimeInterval = 0.45
+    /// Half the height of a thought with one line of words. Its knot sits this far above its middle.
+    static let knotOffset = 15.0
 
-    init(using random: inout some RandomNumberGenerator) {
-        // The first three thoughts are always far apart: top, middle and bottom, on alternating sides.
-        let left = Int.random(in: 0...1, using: &random)
-        var order = [left, 3 - left + (Bool.random(using: &random) ? 2 : 0), 6 + left]
-        order += (0..<8).filter { !order.contains($0) }.shuffled(using: &random)
-        slots = order.map { place in
-            (0.25 + 0.5 * Double(place % 2) + Double.random(in: -0.02...0.02, using: &random),
-             Double(place / 2) + 0.5 + Double.random(in: -0.18...0.18, using: &random))
-        }
-    }
-
-    init() {
-        var random = SystemRandomNumberGenerator()
-        self.init(using: &random)
+    /// Where the figure rests, and how large one of its units is.
+    struct Figure: Equatable {
+        var heart: Double
+        var scale: Double
     }
 
     mutating func fit(size: CGSize, floor bottom: Double, at time: TimeInterval) {
         // The first measurement applies at once.
-        let isFirst = floor.since == -.infinity || size != self.size
+        let isFirst = room.since == -.infinity || size != self.size
         self.size = size
-        guard bottom != floor.to else { return }
-        floor = (isFirst ? bottom : self.bottom(at: time), bottom, time)
+        let bottom = max(128, bottom)
+        guard bottom != room.to else { return }
+        room = (isFirst ? bottom : room.from + (room.to - room.from) * settled(at: time), bottom, time)
     }
 
-    private func bottom(at time: TimeInterval) -> Double {
-        floor.from + (floor.to - floor.from) * ease((time - floor.since) / Self.settling)
+    private func settled(at time: TimeInterval) -> Double { ease((time - room.since) / Self.settling) }
+
+    /// The place the sky is painted for, with the keyboard away.
+    static func restingFigure(in size: CGSize) -> Figure {
+        Figure(heart: Double(size.height) * 0.46, scale: max(1, min(Double(size.width) / 83, 11)))
     }
 
-    /// The star of a thought, wandering in a slow loop. Its words hang below it.
-    func star(of thought: Thought, at time: TimeInterval, reduceMotion: Bool) -> CGPoint {
-        let home = slots[thought.slot]
-        var drift = (x: 0.0, y: 0.0)
-        if !reduceMotion {
-            let stops = [(at: 0.0, x: -0.01, y: 0.0), (at: 0.3, x: 0.0, y: -6.0), (at: 0.65, x: 0.01, y: 5.0), (at: 1.0, x: -0.01, y: 0.0)]
-            let duration = 13 + Double(thought.slot % 5) * 1.5
-            let age = max(0, time - thought.appearedAt) + (thought.isCustom ? Double(thought.slot) * 3.4 : 0)
-            let progress = (age / duration).truncatingRemainder(dividingBy: 1)
-            let leg = progress < 0.3 ? 0 : progress < 0.65 ? 1 : 2
-            let from = stops[leg], to = stops[leg + 1]
-            let blend = ease((progress - from.at) / (to.at - from.at))
-            drift = (from.x + (to.x - from.x) * blend, from.y + (to.y - from.y) * blend)
+    private func figure(room: Double) -> Figure {
+        let rest = Self.restingFigure(in: size)
+        return Figure(heart: min(rest.heart, room * 0.54 + 10), scale: max(1, min(rest.scale, room / 80)))
+    }
+
+    func figure(at time: TimeInterval) -> Figure {
+        let from = figure(room: room.from), to = figure(room: room.to), blend = settled(at: time)
+        return Figure(heart: from.heart + (to.heart - from.heart) * blend, scale: from.scale + (to.scale - from.scale) * blend)
+    }
+
+    /// The middle of a thought, before it drifts.
+    private func home(_ slot: Int, room: Double) -> (x: Double, y: Double) {
+        let width = Double(size.width), figure = figure(room: room)
+        let margin = min(82, width * 0.15)
+        var x = width / 2 + slots[slot].x * min(width / 83, max(figure.scale, width / 110), 13)
+        var y = figure.heart + slots[slot].y * figure.scale
+        if room < 355 {
+            // Little is left above the keyboard, so the thoughts stand in rows.
+            let place = [0, 2, 6, 8, 3, 5, 1, 7][slot]
+            x = width * (Double(place % 3) + 0.5) / 3
+            y = room * (Double(place / 3) + 0.5) / 3 + 8
         }
-        let space = max(120, bottom(at: time) - Self.ceiling)
-        return CGPoint(x: Double(size.width) * (home.x + drift.x),
-                       y: Self.ceiling + home.row * space / 4 - 10 + drift.y)
+        return (min(width - margin, max(margin, x)), min(room - 26, max(64, y)))
+    }
+
+    /// The knot of a thought, wandering a little. Its words hang below it.
+    func star(of thought: Thought, at time: TimeInterval, reduceMotion: Bool) -> CGPoint {
+        let from = home(thought.slot, room: room.from), to = home(thought.slot, room: room.to), blend = settled(at: time)
+        let phase = Double(thought.slot) * 1.77, drift = reduceMotion ? 0 : 4.0
+        return CGPoint(x: from.x + (to.x - from.x) * blend + sin(time * 0.48 + phase) * drift,
+                       y: from.y + (to.y - from.y) * blend + sin(time * 0.57 + phase * 1.3) * drift - Self.knotOffset)
     }
 
     /// Where the nth saved light comes to rest, high in the sky.
     static func savedLight(_ index: Int, in size: CGSize) -> CGPoint {
-        let i = Double(index)
-        let x = 0.14 + 0.72 * (0.47 + i * 0.618).truncatingRemainder(dividingBy: 1)
-        let y = 0.05 + 0.13 * (0.3 + i * 0.37).truncatingRemainder(dividingBy: 1)
-        return CGPoint(x: Double(size.width) * x, y: Double(size.height) * y)
+        let x = 0.16 + 0.68 * (Double(index) * 1.77 * 0.618).truncatingRemainder(dividingBy: 1)
+        return CGPoint(x: Double(size.width) * x, y: Double(size.height) * 0.075)
     }
 }
